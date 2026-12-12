@@ -221,3 +221,61 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# =====================================================================
+# Project-specific (hackathon: lipreader + pulse / Challenge #37)
+# =====================================================================
+
+# ---- Secrets (never commit) ----
+*.token
+*.key
+*.pem
+kaggle.json
+**/server/service.json
+
+# ---- Extra virtualenvs used on the GPU server ----
+genvenv/
+lpvenv/
+
+# ---- Third-party clones, model weights, binaries (re-downloadable, large) ----
+lipreader/auto_avsr/
+lipreader/models/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+pulse/tools/
+*.exe
+
+# ---- Datasets and raw media (large) ----
+lipreader/data/
+pulse/data/
+pulse/server_archive/fakes_out/real/
+pulse/server_archive/fakes_out/fakeA/
+pulse/server_archive/fakes_out/fakeB/
+pulse/server_archive/fakes_out/region_cache/
+pulse/server_archive/fakes_out/region_bvp_cache/
+pulse/server_archive/cache/
+pulse/server_archive/cache2/
+*.avi
+*.ogv
+*.wav
+*.mp4
+# the two demo deepfake clips stay tracked (small, needed for the pitch)
+!pulse/demo/*.mp4
+
+# ---- LaTeX build output (keep .tex and .pdf) ----
+*.aux
+*.fdb_latexmk
+*.fls
+*.nav
+*.out
+*.snm
+*.toc
+*.synctex.gz
+*.vrb
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+desktop.ini

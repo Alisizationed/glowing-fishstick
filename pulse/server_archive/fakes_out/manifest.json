@@ -1,0 +1,290 @@
+[
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject3.mp4",
+  "subject": "subject3",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject3.mp4",
+  "subject": "subject3",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject3.mp4",
+  "subject": "subject3",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject4.mp4",
+  "subject": "subject4",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject4.mp4",
+  "subject": "subject4",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject4.mp4",
+  "subject": "subject4",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject5.mp4",
+  "subject": "subject5",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject5.mp4",
+  "subject": "subject5",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject5.mp4",
+  "subject": "subject5",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject8.mp4",
+  "subject": "subject8",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject8.mp4",
+  "subject": "subject8",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject8.mp4",
+  "subject": "subject8",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject9.mp4",
+  "subject": "subject9",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject9.mp4",
+  "subject": "subject9",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject9.mp4",
+  "subject": "subject9",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject10.mp4",
+  "subject": "subject10",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject10.mp4",
+  "subject": "subject10",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject10.mp4",
+  "subject": "subject10",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject11.mp4",
+  "subject": "subject11",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject11.mp4",
+  "subject": "subject11",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject11.mp4",
+  "subject": "subject11",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject12.mp4",
+  "subject": "subject12",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject12.mp4",
+  "subject": "subject12",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject12.mp4",
+  "subject": "subject12",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject13.mp4",
+  "subject": "subject13",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject13.mp4",
+  "subject": "subject13",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject13.mp4",
+  "subject": "subject13",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject14.mp4",
+  "subject": "subject14",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject14.mp4",
+  "subject": "subject14",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject14.mp4",
+  "subject": "subject14",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject15.mp4",
+  "subject": "subject15",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject15.mp4",
+  "subject": "subject15",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject15.mp4",
+  "subject": "subject15",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject16.mp4",
+  "subject": "subject16",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject16.mp4",
+  "subject": "subject16",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject16.mp4",
+  "subject": "subject16",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject17.mp4",
+  "subject": "subject17",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject17.mp4",
+  "subject": "subject17",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject17.mp4",
+  "subject": "subject17",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject18.mp4",
+  "subject": "subject18",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject18.mp4",
+  "subject": "subject18",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject18.mp4",
+  "subject": "subject18",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject20.mp4",
+  "subject": "subject20",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject20.mp4",
+  "subject": "subject20",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject20.mp4",
+  "subject": "subject20",
+  "label": "fake",
+  "generator": "fomm"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/real/subject22.mp4",
+  "subject": "subject22",
+  "label": "real",
+  "generator": "none"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeA/subject22.mp4",
+  "subject": "subject22",
+  "label": "fake",
+  "generator": "wav2lip"
+ },
+ {
+  "path": "/mnt/nas500/anastasia_danu_pulse/fakes_out/fakeB/subject22.mp4",
+  "subject": "subject22",
+  "label": "fake",
+  "generator": "fomm"
+ }
+]

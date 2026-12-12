@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Pulseproof</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" />
+<style>
+  /* Layout: fixed-height console — brand bar on top, live camera left, verdict panel right.
+     Single deliberately-dark theme (a camera tool); semantic emerald/rose/amber carry state. */
+  :root {
+    color-scheme: dark;
+    --bg: #0a0d14;
+    --surface: #121825;
+    --surface-2: #192031;
+    --line: #253049;
+    --line-soft: #1b2232;
+    --fg: #eef2f8;
+    --muted: #9aa6bb;
+    --faint: #6b7589;
+    --accent: #5b8cff;
+    --accent-2: #8a7dff;
+    --real: #22c597;
+    --fake: #ff5a6a;
+    --warn: #ffb23e;
+    --fh: #58c7ff; --lc: #34e0b0; --rc: #ffc24d;
+    --r-lg: 18px; --r-md: 12px; --r-sm: 9px;
+    --shadow: 0 16px 40px -20px rgba(0,0,0,.75), 0 2px 10px -6px rgba(0,0,0,.6);
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0; color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5;
+    background:
+      radial-gradient(1100px 560px at 82% -12%, rgba(91,140,255,.14), transparent 60%),
+      radial-gradient(820px 480px at -8% 112%, rgba(138,125,255,.12), transparent 58%),
+      var(--bg);
+  }
+  #root { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    position: relative; z-index: 20; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 12px max(16px, env(safe-area-inset-left, 0px)); padding-block: 12px;
+    border-bottom: 1px solid var(--line-soft);
+    background: linear-gradient(to bottom, rgba(18,24,37,.9), rgba(18,24,37,.55));
+    backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 6px 16px -6px rgba(91,140,255,.7);
+  }
+  .brand .name { font: 700 17px/1 var(--display); letter-spacing: -.01em; }
+  .brand .kick { font: 600 10px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin-top: 3px; }
+  .topbar .right { display: flex; align-items: center; gap: 10px; }
+  .trust {
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    font: 600 11px/1 var(--font); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 11px; background: rgba(25,32,49,.6);
+  }
+  .trust .lock { width: 12px; height: 12px; color: var(--real); }
+  .gear {
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    font: 600 12px var(--font); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; background: var(--surface-2);
+  }
+  .gear:hover { border-color: var(--accent); }
+  .gear.on { border-color: var(--accent); color: var(--accent); }
+
+  /* ---------- advanced popover ---------- */
+  .adv {
+    position: absolute; z-index: 30; top: calc(100% + 8px); right: max(16px, env(safe-area-inset-right, 0px));
+    width: 320px; max-width: calc(100vw - 32px);
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+    box-shadow: var(--shadow); padding: 14px;
+  }
+  .adv h3 { margin: 0 0 10px; font: 600 11px var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .fieldrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; }
+  .fieldrow + .fieldrow { border-top: 1px solid var(--line-soft); }
+  .fieldrow label { color: var(--muted); font-weight: 500; }
+  .adv select {
+    font: 500 13px var(--font); color: var(--fg); background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+  }
+  .adv input[type=range] { accent-color: var(--accent); width: 130px; }
+  .switch { position: relative; width: 38px; height: 22px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .sl { position: absolute; inset: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; transition: .2s; }
+  .switch .sl::before { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; border-radius: 50%; background: var(--muted); transition: .2s; }
+  .switch input:checked + .sl { background: color-mix(in srgb, var(--accent) 35%, transparent); border-color: var(--accent); }
+  .switch input:checked + .sl::before { transform: translateX(16px); background: var(--accent); }
+  .adv .hint { color: var(--faint); font-size: 11.5px; margin-top: 10px; line-height: 1.45; }
+  .adv .val { font: 600 12px var(--font); font-variant-numeric: tabular-nums; color: var(--fg); min-width: 34px; text-align: right; }
+
+  /* ---------- main console ---------- */
+  main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px;
+    padding: 16px max(16px, env(safe-area-inset-left, 0px)); padding-block: 16px; align-items: stretch; }
+  .left { display: flex; flex-direction: column; min-height: 0; gap: 12px; min-width: 0; }
+
+  .stage { position: relative; flex: 1 1 auto; min-height: 150px; background: #05070c;
+    border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage video { object-fit: cover; }
+  .stage.mirror video, .stage.mirror canvas { transform: scaleX(-1); }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), inset 0 0 90px rgba(0,0,0,.5); border-radius: inherit; }
+
+  .livechip { position: absolute; z-index: 4; top: 12px; left: 12px;
+    display: inline-flex; align-items: center; gap: 7px; font: 600 11px var(--font); letter-spacing: .04em;
+    color: var(--fg); background: rgba(5,7,12,.7); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 10px; backdrop-filter: blur(4px); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .livechip.camera .dot { background: var(--fake); animation: blink 1.4s ease-in-out infinite; }
+  .livechip.file .dot { background: var(--accent); }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+
+  .stage .hintcenter { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; text-align: center; pointer-events: none; }
+  .stage .hintcenter .ic { opacity: .5; margin-bottom: 10px; }
+  .stage .hintcenter p { margin: 0; color: var(--muted); font-size: 13px; }
+
+  /* ---------- action bar ---------- */
+  .actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .btn { font: 600 13.5px var(--font); border-radius: 11px; padding: 11px 16px; cursor: pointer; border: 1px solid transparent;
+    display: inline-flex; align-items: center; gap: 8px; transition: transform .08s ease, box-shadow .2s ease, border-color .2s ease; }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 10px 24px -12px rgba(91,140,255,.8); }
+  .btn.primary:hover { box-shadow: 0 12px 26px -10px rgba(91,140,255,.95); }
+  .btn.ghost { color: var(--fg); background: var(--surface-2); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--accent); }
+  .btn .ic { width: 16px; height: 16px; }
+  .filebtn { position: relative; overflow: hidden; }
+  .filebtn input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .statusline { color: var(--faint); font-size: 12px; margin-left: auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
+
+  /* ---------- right panel ---------- */
+  .panel { display: flex; flex-direction: column; min-height: 0; gap: 12px; overflow-y: auto; min-width: 0; padding-right: 2px; }
+
+  .vcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow);
+    padding: 18px; display: flex; flex-direction: column; gap: 15px; }
+  .vcard .eyebrow { display: flex; align-items: center; justify-content: space-between; }
+  .vcard .eyebrow .who { font: 600 11px var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .facepill { font: 600 11px var(--font); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; }
+  .eyeright { display: inline-flex; align-items: center; gap: 6px; }
+  .engine { font: 600 10.5px var(--font); letter-spacing: .04em; color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
+  .seg button { font: 600 12px var(--font); color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  .seg button.on { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+  .adv input[type=text] { width: 100%; font: 500 12px var(--font); color: var(--fg); background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  .adv .mini { font: 600 12px var(--font); color: var(--fg); background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  .adv .mini:hover { border-color: var(--accent); }
+  .adv .ok { color: var(--real); } .adv .bad { color: var(--fake); }
+  .backendrow { display: flex; gap: 8px; align-items: center; padding: 4px 0 8px; }
+
+  .hero { display: flex; align-items: center; gap: 14px; }
+  .badge { width: 52px; height: 52px; border-radius: 15px; flex: 0 0 auto; display: grid; place-items: center; }
+  .badge svg { width: 26px; height: 26px; }
+  .badge.real { background: color-mix(in srgb, var(--real) 16%, transparent); color: var(--real); }
+  .badge.fake { background: color-mix(in srgb, var(--fake) 16%, transparent); color: var(--fake); }
+  .badge.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .hero .txt { min-width: 0; }
+  .hero .vtitle { font: 700 23px/1.1 var(--display); letter-spacing: -.01em; }
+  .hero .vtitle.real { color: var(--real); } .hero .vtitle.fake { color: var(--fake); } .hero .vtitle.warn { color: var(--warn); }
+  .hero .vsub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+
+  .conf { display: flex; align-items: baseline; gap: 8px; }
+  .conf .big { font: 700 30px/1 var(--display); font-variant-numeric: tabular-nums; }
+  .conf .lbl { color: var(--faint); font: 600 11px var(--font); letter-spacing: .1em; text-transform: uppercase; }
+
+  .metric .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .metric .top .k { color: var(--muted); font-size: 12px; }
+  .metric .top .v { font: 600 13px var(--font); font-variant-numeric: tabular-nums; }
+  .track { height: 9px; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 999px; position: relative; overflow: hidden; }
+  .track > i { display: block; height: 100%; border-radius: 999px; transition: width .5s cubic-bezier(.4,0,.2,1), background .4s; }
+  .track .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--fg); opacity: .55; border-radius: 2px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r-md); padding: 9px 10px; }
+  .tile .k { color: var(--faint); font: 600 9.5px var(--font); letter-spacing: .08em; text-transform: uppercase; }
+  .tile .v { font: 600 17px var(--display); font-variant-numeric: tabular-nums; margin-top: 3px; }
+  .tile .v small { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+  .pulsebox .cap { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .pulsebox .cap .k { color: var(--muted); font-size: 12px; }
+  .pulsebox .cap .lg { display: flex; gap: 10px; font: 600 9.5px var(--font); color: var(--faint); }
+  .pulsebox .cap .lg b { font-size: 11px; }
+  .wave { width: 100%; height: 58px; display: block; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r-md); }
+  .pulsebox .note { color: var(--faint); font-size: 11.5px; margin-top: 7px; }
+
+  /* analyzing / empty states */
+  .vcard.analyzing { align-items: stretch; }
+  .ring { display: flex; align-items: center; gap: 14px; }
+  .ring .spin { width: 46px; height: 46px; flex: 0 0 auto; }
+  .ring .spin circle { fill: none; stroke-width: 4; }
+  .ring .spin .bg { stroke: var(--surface-2); }
+  .ring .spin .fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .5s ease; transform: rotate(-90deg); transform-origin: center; }
+  .ring .txt .t { font: 600 15px var(--display); }
+  .ring .txt .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    gap: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-lg); padding: 30px 20px; background: rgba(18,24,37,.4); }
+  .empty .em-ic { opacity: .7; }
+  .empty .em-t { font: 600 15px var(--display); color: var(--fg); }
+  .empty .em-s { font-size: 12.5px; max-width: 30ch; }
+
+  .about { border: 1px solid var(--line-soft); border-radius: var(--r-md); background: rgba(18,24,37,.5); }
+  .about summary { cursor: pointer; list-style: none; padding: 11px 14px; font: 600 12px var(--font); color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .about summary::-webkit-details-marker { display: none; }
+  .about summary .chev { width: 13px; height: 13px; transition: transform .2s; color: var(--faint); }
+  .about[open] summary .chev { transform: rotate(90deg); }
+  .about .body { padding: 0 14px 13px; color: var(--faint); font-size: 12px; line-height: 1.5; }
+  .about .body b { color: var(--muted); }
+
+  .banner { margin: 10px max(16px, env(safe-area-inset-left, 0px)) 0; padding: 10px 13px; border: 1px solid var(--warn);
+    color: var(--warn); border-radius: var(--r-md); font-size: 12.5px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+
+  @media (max-width: 920px) {
+    #root { overflow: visible; height: auto; }
+    main { grid-template-columns: 1fr; }
+    .stage { aspect-ratio: 4 / 3; min-height: 0; }
+    .panel { overflow: visible; }
+    body { height: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- React, ReactDOM and htm from an allow-listed CDN (cdnjs) so the UI renders inside the claude.ai artifact sandbox. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/htm/3.1.1/htm.js"></script>
+
+<script type="module">
+const React = window.React;
+const { useState, useRef, useEffect, useCallback } = React;
+const { createRoot } = window.ReactDOM;
+const htm = window.htm;
+const html = htm.bind(React.createElement);
+
+// MediaPipe is heavy and its CDN is blocked inside the claude.ai artifact sandbox,
+// so load it lazily: the UI still renders, and it fails gracefully when unavailable.
+let FaceLandmarker = null, FilesetResolver = null;
+async function loadVision() {
+  if (FaceLandmarker) return;
+  const mod = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18");
+  FaceLandmarker = mod.FaceLandmarker; FilesetResolver = mod.FilesetResolver;
+}
+
+// ===================== rPPG / DSP (pure functions) =====================
+const WIN_SEC = 10, TARGET_FPS = 30, MIN_SEC = 8;
+const HR_MIN = 42, HR_MAX = 180, BAND_LO = 0.7, BAND_HI = 3.0;
+const MAX_FACES = 5, N = WIN_SEC * TARGET_FPS;
+const REGIONS = ["fh", "lc", "rc"];
+// backend mode: face crop sent per frame (square, MediaPipe box x2.2, 192 px JPEG)
+// so the server can run its own Haar box + ROIs, identical to training.
+const CROP_PX = 192, CROP_COEF = 2.2;
+
+function fromBackend(j, TH) {
+  if (!j || j.state === "idle") return { state: "idle", progress: j && j.progress != null ? j.progress : 0 };
+  const st = j.p_fake >= TH + 0.1 ? "fake" : j.p_fake <= TH - 0.1 ? "real" : "warn";
+  return { ...j, state: st, backend: true, pReal: 1 - j.p_fake };
+}
+
+const mean = a => a.reduce((s, x) => s + x, 0) / (a.length || 1);
+const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+function detrend(x) {
+  const n = x.length, mx = (n - 1) / 2, my = mean(x);
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (i - mx) * (x[i] - my); den += (i - mx) ** 2; }
+  const b = den ? num / den : 0;
+  return x.map((v, i) => v - (my + b * (i - mx)));
+}
+function hann(x) { const n = x.length; return x.map((v, i) => v * 0.5 * (1 - Math.cos(2 * Math.PI * i / (n - 1)))); }
+function pearson(a, b) {
+  const ma = mean(a), mb = mean(b);
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] - ma, y = b[i] - mb; num += x * y; da += x * x; db += y * y; }
+  return (da && db) ? num / Math.sqrt(da * db) : 0;
+}
+function bandpass(x, fps, lo, hi) {
+  const n = x.length, re = new Array(n), im = new Array(n);
+  for (let k = 0; k < n; k++) {
+    let sr = 0, si = 0;
+    for (let i = 0; i < n; i++) { const ph = -2 * Math.PI * k * i / n; sr += x[i] * Math.cos(ph); si += x[i] * Math.sin(ph); }
+    const f = (k <= n / 2 ? k : n - k) * fps / n;
+    if (f < lo || f > hi) { re[k] = 0; im[k] = 0; } else { re[k] = sr; im[k] = si; }
+  }
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = 0; k < n; k++) { const ph = 2 * Math.PI * k * i / n; s += re[k] * Math.cos(ph) - im[k] * Math.sin(ph); }
+    out[i] = s / n;
+  }
+  return out;
+}
+function estimateHR(sig, fps) {
+  const x = hann(detrend(sig)), n = x.length;
+  let best = { p: -1, f: 0 }, total = 0; const powers = [];
+  for (let bpm = HR_MIN; bpm <= HR_MAX; bpm += 1) {
+    const f = bpm / 60; let re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const ph = 2 * Math.PI * f * i / fps; re += x[i] * Math.cos(ph); im += x[i] * Math.sin(ph); }
+    const p = re * re + im * im; powers.push({ bpm, p }); total += p;
+    if (p > best.p) best = { p, f: bpm };
+  }
+  let peakBand = 0;
+  for (const { bpm, p } of powers) if (Math.abs(bpm - best.f) <= 6) peakBand += p;
+  return { bpm: best.f, snr: total ? peakBand / total : 0 };
+}
+function resample(samples, pick) {
+  if (samples.length < 2) return null;
+  const t1 = samples[samples.length - 1].t, t0 = t1 - WIN_SEC, out = new Array(N);
+  let j = 0;
+  for (let k = 0; k < N; k++) {
+    const t = t0 + (k / (N - 1)) * WIN_SEC;
+    while (j < samples.length - 1 && samples[j + 1].t < t) j++;
+    const a = samples[j], b = samples[Math.min(j + 1, samples.length - 1)];
+    const span = (b.t - a.t) || 1e-6, w = Math.min(1, Math.max(0, (t - a.t) / span));
+    out[k] = pick(a) * (1 - w) + pick(b) * w;
+  }
+  return out;
+}
+function pulseSignal(samples, region, method) {
+  const R = resample(samples, s => s[region].r), G = resample(samples, s => s[region].g), B = resample(samples, s => s[region].b);
+  if (!R) return null;
+  const mr = mean(R), mg = mean(G), mb = mean(B);
+  const Rn = R.map(v => v / (mr || 1)), Gn = G.map(v => v / (mg || 1)), Bn = B.map(v => v / (mb || 1));
+  if (method === "chrom") {
+    const Xs = Rn.map((r, i) => 3 * r - 2 * Gn[i]);
+    const Ys = Rn.map((r, i) => 1.5 * r + Gn[i] - 1.5 * Bn[i]);
+    const a = std(Ys) ? std(Xs) / std(Ys) : 0;
+    return Xs.map((x, i) => x - a * Ys[i]);
+  }
+  const S1 = Gn.map((g, i) => g - Bn[i]);
+  const S2 = Gn.map((g, i) => g + Bn[i] - 2 * Rn[i]);
+  const a = std(S2) ? std(S1) / std(S2) : 0;
+  return S1.map((s, i) => s + a * S2[i]);
+}
+function roiBoxes(lms, vw, vh) {
+  let minx = 1, miny = 1, maxx = 0, maxy = 0;
+  for (const p of lms) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+  const fx = minx * vw, fy = miny * vh, fw = (maxx - minx) * vw, fh = (maxy - miny) * vh;
+  const defs = { fh: [0.30, 0.06, 0.40, 0.16], lc: [0.14, 0.52, 0.22, 0.20], rc: [0.64, 0.52, 0.22, 0.20] };
+  const out = {};
+  for (const k of REGIONS) { const [rx, ry, rw, rh] = defs[k]; out[k] = [fx + rx * fw, fy + ry * fh, rw * fw, rh * fh]; }
+  return { boxes: out, bbox: [minx * vw, miny * vh, (maxx - minx) * vw, (maxy - miny) * vh] };
+}
+function regionMeanRGB(ctx, box, vw, vh) {
+  const [bx, by, bw, bh] = box;
+  const x = Math.max(0, bx | 0), y = Math.max(0, by | 0);
+  const w = Math.max(1, Math.min(vw - x, bw | 0)), h = Math.max(1, Math.min(vh - y, bh | 0));
+  const d = ctx.getImageData(x, y, w, h).data;
+  let r = 0, g = 0, b = 0, cnt = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const rr = d[i], gg = d[i + 1], bb = d[i + 2];
+    if (rr + gg + bb < 90 || rr + gg + bb > 735) continue;
+    r += rr; g += gg; b += bb; cnt++;
+  }
+  return cnt ? { r: r / cnt, g: g / cnt, b: b / cnt } : null;
+}
+function verdictOf(coh, TH) {
+  const hi = TH + 0.06, lo = TH - 0.06;
+  if (coh >= hi) return "real";
+  if (coh <= lo) return "fake";
+  return "warn";
+}
+
+// ===================== detection engine (imperative, ref-held) =====================
+function createEngine({ video, overlay, roiCanvas, cfg, onCards, onFps, onBackendError }) {
+  const octx = overlay.getContext("2d");
+  const rctx = roiCanvas.getContext("2d", { willReadFrequently: true });
+  const tracks = new Map();
+  let nextId = 1, running = false, raf = 0, tick = 0, sendTick = 0;
+  let lastT = 0, frames = 0, fpsAcc = 0;
+  let session = Math.random().toString(36).slice(2, 12);
+  const cropCanvas = document.createElement("canvas");
+  cropCanvas.width = cropCanvas.height = CROP_PX;
+  const cctx = cropCanvas.getContext("2d");
+
+  function assignTrack(cx, cy) {
+    let best = null, bestD = 0.12;
+    for (const [id, t] of tracks) { const d = Math.hypot(cx - t.cx, cy - t.cy); if (d < bestD) { bestD = d; best = id; } }
+    if (best == null) { best = nextId++; tracks.set(best, { cx, cy, samples: [], lastSeen: 0, result: null,
+      pending: [], inflight: false, fails: 0, lastCap: 0 }); }
+    const t = tracks.get(best); t.cx = cx; t.cy = cy; return best;
+  }
+  function verdictColor(r) {
+    if (!r || r.state === "idle") return "rgba(154,166,187,.8)";
+    if (r.state === "real") return "#22c597";
+    if (r.state === "fake") return "#ff5a6a";
+    return "#ffb23e";
+  }
+  function drawFace(bbox, boxes, t) {
+    const r = t.result;
+    octx.lineWidth = 2.5; octx.strokeStyle = verdictColor(r);
+    octx.strokeRect(bbox[0], bbox[1], bbox[2], bbox[3]);
+    if (cfg.showRoi) {
+      const cols = { fh: "#58c7ff", lc: "#34e0b0", rc: "#ffc24d" }; octx.lineWidth = 1.5;
+      for (const k of REGIONS) { octx.strokeStyle = cols[k]; const [bx, by, bw, bh] = boxes[k]; octx.strokeRect(bx, by, bw, bh); }
+    }
+    if (r && r.state !== "idle") {
+      const label = r.state === "real" ? "AUTHENTIC" : r.state === "fake" ? "SYNTHETIC?" : "UNCERTAIN";
+      octx.save();
+      const mirrored = cfg.mirror;
+      if (mirrored) octx.scale(-1, 1);
+      octx.font = "700 15px Space Grotesk, ui-monospace, monospace";
+      const tx = mirrored ? -(bbox[0] + bbox[2]) : bbox[0];
+      const ty = bbox[1] - 9, w = octx.measureText(label).width + 14;
+      octx.fillStyle = "rgba(5,7,12,.72)";
+      if (octx.roundRect) { octx.beginPath(); octx.roundRect(tx, ty - 17, w, 23, 6); octx.fill(); }
+      else octx.fillRect(tx, ty - 17, w, 23);
+      octx.fillStyle = verdictColor(r); octx.fillText(label, tx + 7, ty);
+      octx.restore();
+    }
+  }
+  function loop() {
+    if (!running) return;
+    const now = performance.now() / 1000;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && vh) {
+      if (roiCanvas.width !== vw) { roiCanvas.width = vw; roiCanvas.height = vh; overlay.width = vw; overlay.height = vh; }
+      rctx.drawImage(video, 0, 0, vw, vh);
+      let res = null;
+      try { res = cfg.landmarker.detectForVideo(video, now * 1000); } catch { res = null; }
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+      if (res && res.faceLandmarks) {
+        for (const lms of res.faceLandmarks.slice(0, MAX_FACES)) {
+          let cx = 0, cy = 0; for (const p of lms) { cx += p.x; cy += p.y; } cx /= lms.length; cy /= lms.length;
+          const id = assignTrack(cx, cy); const t = tracks.get(id); t.lastSeen = now;
+          const { boxes, bbox } = roiBoxes(lms, vw, vh);
+          if (cfg.engine === "backend" && now - t.lastCap >= 1 / 31) { t.lastCap = now; captureCrop(t, bbox, now); }
+          const sample = { t: now }; let ok = true;
+          for (const k of REGIONS) { const m = regionMeanRGB(rctx, boxes[k], vw, vh); if (!m) { ok = false; break; } sample[k] = m; }
+          if (ok) { t.samples.push(sample); const cutoff = now - WIN_SEC; while (t.samples.length && t.samples[0].t < cutoff) t.samples.shift(); }
+          drawFace(bbox, boxes, t);
+        }
+      }
+      for (const [id, t] of [...tracks]) if (now - t.lastSeen > 1.5) tracks.delete(id);
+      frames++; fpsAcc += now - (lastT || now); lastT = now;
+      if (frames % 15 === 0) { onFps(`${(15 / fpsAcc).toFixed(0)} fps`); fpsAcc = 0; }
+    }
+    raf = requestAnimationFrame(loop);
+  }
+  function analyze() {
+    if (cfg.engine === "backend") { publish(); return; }   // verdicts come from sendAll()
+    const m = cfg.method, TH = cfg.threshold;
+    for (const t of tracks.values()) {
+      const dur = t.samples.length ? (t.samples[t.samples.length - 1].t - t.samples[0].t) : 0;
+      if (dur < MIN_SEC) { t.result = { state: "idle", progress: Math.min(100, dur / MIN_SEC * 100) }; continue; }
+      const bp = {}, hr = {}, snr = {}; let good = true;
+      for (const k of REGIONS) {
+        const sig = pulseSignal(t.samples, k, m);
+        if (!sig) { good = false; break; }
+        const est = estimateHR(sig, TARGET_FPS); hr[k] = est.bpm; snr[k] = est.snr;
+        bp[k] = bandpass(sig, TARGET_FPS, BAND_LO, BAND_HI);
+      }
+      if (!good) { t.result = { state: "idle", progress: 100 }; continue; }
+      const pairs = [["fh","lc"],["fh","rc"],["lc","rc"]];
+      const coh = mean(pairs.map(([a,b]) => pearson(bp[a], bp[b])));
+      const hrStd = std(REGIONS.map(k => hr[k])), snrMean = mean(REGIONS.map(k => snr[k]));
+      const state = verdictOf(coh, TH);
+      const pReal = 1 / (1 + Math.exp(-(coh - TH) / 0.08));
+      const cut = Math.round(TARGET_FPS * 4);
+      t.result = { state, coh, hr, hrStd, snr: snrMean, pReal,
+        wave: { fh: bp.fh.slice(-cut), lc: bp.lc.slice(-cut), rc: bp.rc.slice(-cut) } };
+    }
+    publish();
+  }
+  function publish() {
+    const cards = [...tracks.keys()].map((id, i) => ({ id, i, r: tracks.get(id).result }));
+    onCards(cards);
+  }
+  // ---- backend mode: per-face JPEG crops -> /api/analyze once a second ----
+  function captureCrop(t, bbox, now) {
+    const [x, y, w, h] = bbox, s = Math.max(w, h) * CROP_COEF;
+    const cx = x + w / 2, cy = y + h / 2;
+    cctx.fillStyle = "#000"; cctx.fillRect(0, 0, CROP_PX, CROP_PX);
+    cctx.drawImage(roiCanvas, cx - s / 2, cy - s / 2, s, s, 0, 0, CROP_PX, CROP_PX);
+    cropCanvas.toBlob(b => {
+      if (!b) return;
+      t.pending.push({ t: now, b });
+      if (t.pending.length > 150) t.pending.splice(0, t.pending.length - 150);
+    }, "image/jpeg", 0.78);
+  }
+  async function sendAll() {
+    if (cfg.engine !== "backend" || !cfg.backendUrl) return;
+    const base = cfg.backendUrl.replace(/\/$/, "");
+    await Promise.all([...tracks].map(async ([id, t]) => {
+      if (t.inflight || !t.pending.length) return;
+      const batch = t.pending.splice(0, 90).sort((a, b) => a.t - b.t);
+      const fd = new FormData();
+      fd.append("session", session);
+      fd.append("face", String(id % 8));
+      fd.append("ts", JSON.stringify(batch.map(p => +p.t.toFixed(4))));
+      batch.forEach((p, k) => fd.append("frames", p.b, `f${k}.jpg`));
+      t.inflight = true;
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const res = await fetch(base + "/api/analyze", { method: "POST", body: fd, signal: ctl.signal });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const j = await res.json();
+        t.fails = 0;
+        if (cfg.engine === "backend") t.result = fromBackend(j, cfg.threshold);
+      } catch (e) {
+        t.fails++;
+        if (t.fails >= 3) { t.fails = 0; onBackendError(String((e && e.message) || e)); }
+      } finally { clearTimeout(to); t.inflight = false; }
+    }));
+    publish();
+  }
+  return {
+    start() { if (running) return; running = true; lastT = 0; frames = 0; fpsAcc = 0;
+      raf = requestAnimationFrame(loop); tick = setInterval(analyze, 1000); sendTick = setInterval(sendAll, 1000); },
+    stop() { running = false; cancelAnimationFrame(raf); clearInterval(tick); clearInterval(sendTick); },
+    reset() { tracks.clear(); nextId = 1; session = Math.random().toString(36).slice(2, 12);
+      octx && octx.clearRect(0, 0, overlay.width, overlay.height); publish(); },
+  };
+}
+
+// ===================== icons =====================
+const I = {
+  logo: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2-6 4 12 2.5-7 1.5 1H22"/></svg>`,
+  lock: html`<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
+  gear: html`<svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H1a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 2.6 7a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H7a1.6 1.6 0 0 0 1-1.5V1a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V7a1.6 1.6 0 0 0 1.5 1H23a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>`,
+  cam: html`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`,
+  upload: html`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>`,
+  check: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  alert: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.2 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.2a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
+  help: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`,
+  face: html`<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>`,
+  chev: html`<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+};
+
+// ===================== UI =====================
+function wavePath(w, W, H) {
+  if (!w || w.length < 2) return "";
+  const mn = Math.min(...w), mx = Math.max(...w), rng = (mx - mn) || 1;
+  return w.map((v, i) => `${i ? "L" : "M"}${(i / (w.length - 1) * W).toFixed(1)} ${(H - ((v - mn) / rng) * (H - 10) - 5).toFixed(1)}`).join(" ");
+}
+
+function Verdict({ i, r, TH, total }) {
+  const facePill = total > 1 ? html`<span class="facepill">Face ${i + 1}</span>` : null;
+
+  if (!r || r.state === "idle") {
+    const prog = r ? (r.progress | 0) : 0;
+    const circ = 2 * Math.PI * 20;
+    return html`<div class="vcard analyzing">
+      <div class="eyebrow"><span class="who">Scanning</span>${facePill}</div>
+      <div class="ring">
+        <svg class="spin" viewBox="0 0 48 48">
+          <circle class="bg" cx="24" cy="24" r="20"></circle>
+          <circle class="fg" cx="24" cy="24" r="20" stroke-dasharray=${circ} stroke-dashoffset=${circ * (1 - prog / 100)}></circle>
+        </svg>
+        <div class="txt"><div class="t">Reading the pulse… ${prog}%</div><div class="s">Hold still in even light for a few seconds.</div></div>
+      </div>
+    </div>`;
+  }
+
+  const st = r.state;
+  const title = st === "real" ? "Authentic" : st === "fake" ? "Likely synthetic" : "Uncertain";
+  const sub = st === "real" ? "A live pulse runs coherently across the face."
+            : st === "fake" ? "No coherent pulse — consistent with a generated face."
+            : "The pulse signal is too weak to call confidently.";
+  const icon = st === "real" ? I.check : st === "fake" ? I.alert : I.help;
+  const conf = st === "real" ? r.pReal : st === "fake" ? (1 - r.pReal) : Math.max(r.pReal, 1 - r.pReal);
+  const cohPct = Math.max(0, Math.min(1, r.coh)) * 100;
+  const threshPct = Math.max(0, Math.min(1, TH)) * 100;
+  const barCol = st === "real" ? "var(--real)" : st === "fake" ? "var(--fake)" : "var(--warn)";
+  const hrMean = Math.round(mean(REGIONS.map(k => r.hr[k])));
+  const hrShown = r.backend && Number.isFinite(r.hr_ref) ? Math.round(r.hr_ref) : hrMean;
+  const wcap = r.backend && r.wave && r.wave.ref
+    ? (st === "real" ? "Each region follows the neural heartbeat (white)."
+      : st === "fake" ? "Regions don't follow a shared heartbeat."
+      : "Traces are noisy against the neural reference.")
+    : (st === "real" ? "Forehead and cheeks rise and fall together."
+      : st === "fake" ? "Regions drift out of sync — no shared heartbeat."
+      : "Traces are noisy; readings disagree.");
+
+  return html`<div class="vcard">
+    <div class="eyebrow"><span class="who">Result</span>
+      <span class="eyeright">${r.backend ? html`<span class="engine">${r.engine || "GPU backend"}</span>` : null}${facePill}</span></div>
+    <div class="hero">
+      <div class=${"badge " + st}>${icon}</div>
+      <div class="txt"><div class=${"vtitle " + st}>${title}</div><div class="vsub">${sub}</div></div>
+    </div>
+    <div class="conf"><span class="big" style=${{ color: barCol }}>${Math.round(conf * 100)}%</span><span class="lbl">confidence</span></div>
+    ${r.backend ? html`<div class="metric">
+      <div class="top"><span class="k">Fake probability</span><span class="v">${(r.p_fake * 100).toFixed(0)}%</span></div>
+      <div class="track"><i style=${{ width: (r.p_fake * 100) + "%", background: barCol }}></i><span class="tick" style=${{ left: threshPct + "%" }}></span></div>
+    </div>
+    <div class="metric">
+      <div class="top"><span class="k">${r.coh_label || "Pulse coherence across regions"}</span><span class="v">${r.coh.toFixed(3)}</span></div>
+      <div class="track"><i style=${{ width: cohPct + "%", background: "var(--accent)" }}></i></div>
+    </div>` : html`<div class="metric">
+      <div class="top"><span class="k">Pulse coherence</span><span class="v">${r.coh.toFixed(3)}</span></div>
+      <div class="track"><i style=${{ width: cohPct + "%", background: barCol }}></i><span class="tick" style=${{ left: threshPct + "%" }}></span></div>
+    </div>`}
+    <div class="tiles">
+      <div class="tile"><div class="k">${r.backend && Number.isFinite(r.hr_ref) ? "Heart rate (neural)" : "Heart rate"}</div><div class="v">${hrShown} <small>bpm</small></div></div>
+      <div class="tile"><div class="k">HR spread</div><div class="v">${r.hrStd.toFixed(1)}</div></div>
+      <div class="tile"><div class="k">Signal</div><div class="v">${(r.snr * 100).toFixed(0)}<small>%</small></div></div>
+    </div>
+    <div class="pulsebox">
+      <div class="cap"><span class="k">Pulse across regions</span>
+        <span class="lg"><span><b style=${{ color: "var(--fh)" }}>■</b> forehead</span><span><b style=${{ color: "var(--lc)" }}>■</b> L cheek</span><span><b style=${{ color: "var(--rc)" }}>■</b> R cheek</span>${r.backend && r.wave && r.wave.ref ? html`<span><b style=${{ color: "var(--fg)" }}>■</b> neural</span>` : null}</span>
+      </div>
+      <svg class="wave" viewBox="0 0 300 58" preserveAspectRatio="none">
+        <path d=${wavePath(r.wave.fh, 300, 58)} fill="none" stroke="var(--fh)" stroke-width="1.6"></path>
+        <path d=${wavePath(r.wave.lc, 300, 58)} fill="none" stroke="var(--lc)" stroke-width="1.6"></path>
+        <path d=${wavePath(r.wave.rc, 300, 58)} fill="none" stroke="var(--rc)" stroke-width="1.6"></path>
+        ${r.backend && r.wave.ref ? html`<path d=${wavePath(r.wave.ref, 300, 58)} fill="none" stroke="var(--fg)" stroke-width="2.2" opacity="0.9"></path>` : null}
+      </svg>
+      <div class="note">${wcap}</div>
+    </div>
+  </div>`;
+}
+
+function App() {
+  const [method, setMethod] = useState("pos");
+  const [showRoi, setShowRoi] = useState(true);
+  const [threshold, setThreshold] = useState(0.30);
+  const [status, setStatus] = useState("Ready");
+  const [fps, setFps] = useState("");
+  const [cards, setCards] = useState([]);
+  const [mirror, setMirror] = useState(true);
+  const [source, setSource] = useState(null);           // null | 'camera' | 'file'
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [blockedMsg, setBlockedMsg] = useState(null);
+  const [engine, setEngine] = useState("device");          // 'device' | 'backend'
+  const [backendUrl, setBackendUrl] = useState("");
+  const [backendInfo, setBackendInfo] = useState(null);     // /api/health payload or {error}
+  const [testing, setTesting] = useState(false);
+
+  // offscreen canvas the engine samples pixels from (never rendered)
+  const videoRef = useRef(null), overlayRef = useRef(null), roiRef = useRef(document.createElement("canvas"));
+  const landmarkerRef = useRef(null), engineRef = useRef(null), streamRef = useRef(null);
+  const cfgRef = useRef({ method, showRoi, threshold, mirror, engine, backendUrl, landmarker: null });
+  useEffect(() => { Object.assign(cfgRef.current, { method, showRoi, threshold, mirror, engine, backendUrl }); },
+    [method, showRoi, threshold, mirror, engine, backendUrl]);
+
+  // backend failure -> fall back to on-device scoring (engine keeps sampling, so it is seamless)
+  const backendErrRef = useRef(() => {});
+  backendErrRef.current = () => {
+    setEngine("device"); setThreshold(0.30);
+    setBlockedMsg("The GPU backend stopped responding, so scoring switched to on-device. Re-enable it in Advanced once it's back.");
+  };
+
+  const ensureEngine = useCallback(() => {
+    if (engineRef.current) return engineRef.current;
+    engineRef.current = createEngine({
+      video: videoRef.current, overlay: overlayRef.current, roiCanvas: roiRef.current,
+      cfg: cfgRef.current, onCards: setCards, onFps: setFps,
+      onBackendError: (m) => backendErrRef.current(m),
+    });
+    return engineRef.current;
+  }, []);
+
+  // served by the backend itself? -> use it automatically (same origin, no setup)
+  useEffect(() => {
+    if (!/^https?:$/.test(location.protocol)) return;
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 4000);
+    fetch(location.origin + "/api/health", { signal: ctl.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(h => { if (h && h.ok && h.rppg) { setBackendUrl(location.origin); setBackendInfo(h); setEngine("backend"); setThreshold(h.threshold); } })
+      .catch(() => {})
+      .finally(() => clearTimeout(to));
+  }, []);
+
+  const switchEngine = useCallback((e) => {
+    setEngine(e);
+    setThreshold(e === "backend" ? (backendInfo && backendInfo.threshold ? backendInfo.threshold : 0.5) : 0.30);
+    if (engineRef.current) engineRef.current.reset();
+  }, [backendInfo]);
+
+  const testBackend = useCallback(async () => {
+    setTesting(true);
+    try {
+      const r = await fetch(backendUrl.replace(/\/$/, "") + "/api/health");
+      const h = await r.json();
+      if (!h.ok) throw new Error("not ok");
+      setBackendInfo(h);
+    } catch { setBackendInfo({ error: true }); }
+    finally { setTesting(false); }
+  }, [backendUrl]);
+
+  const ensureModel = useCallback(async () => {
+    if (landmarkerRef.current) return;
+    setStatus("Loading face model…");
+    try { await loadVision(); }
+    catch (e) {
+      setBlockedMsg("The face model can't load in this embedded view (the sandbox blocks its CDN). Run the page locally or over HTTPS to use the detector.");
+      throw e;
+    }
+    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm");
+    landmarkerRef.current = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
+      runningMode: "VIDEO", numFaces: MAX_FACES,
+    });
+    cfgRef.current.landmarker = landmarkerRef.current;
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    try {
+      setBlockedMsg(null);
+      await ensureModel();
+      setStatus("Requesting camera…");
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" }, audio: false });
+      streamRef.current = stream; setMirror(true); cfgRef.current.mirror = true; setSource("camera");
+      const v = videoRef.current; v.srcObject = stream; v.removeAttribute("src"); v.muted = true;
+      await v.play();
+      const eng = ensureEngine(); eng.reset(); eng.start();
+      setStatus("Live — hold still for a result");
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : String(e);
+      if (/denied|disallowed|NotAllowed|not allowed|permission/i.test(msg)) {
+        setBlockedMsg("This embedded view can't open the webcam (sandbox policy). Upload a video to score it, or run the page locally over HTTPS for the live camera.");
+        setStatus("Camera unavailable here");
+      } else setStatus("Error: " + msg);
+    }
+  }, [ensureModel, ensureEngine]);
+
+  const startFile = useCallback(async (file) => {
+    try {
+      setBlockedMsg(null);
+      await ensureModel();
+      if (streamRef.current) { streamRef.current.getTracks().forEach(t => t.stop()); streamRef.current = null; }
+      setMirror(false); cfgRef.current.mirror = false; setSource("file");
+      const v = videoRef.current; v.srcObject = null; v.src = URL.createObjectURL(file); v.muted = true; v.loop = true;
+      await v.play();
+      const eng = ensureEngine(); eng.reset(); eng.start();
+      setStatus(`Scoring “${file.name}”`);
+    } catch (e) { setStatus("Error: " + ((e && e.message) ? e.message : String(e))); }
+  }, [ensureModel, ensureEngine]);
+
+  useEffect(() => () => { engineRef.current && engineRef.current.stop(); if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop()); }, []);
+
+  const chipLabel = source === "camera" ? "Live camera" : source === "file" ? "Clip" : "Camera off";
+  const emptyTitle = source ? "Looking for a face" : "No camera running";
+  const emptySub = source ? "Center a face in the frame and keep still for about ten seconds."
+                          : "Start the camera or upload a clip to check it for a real pulse.";
+
+  return html`<${React.Fragment}>
+    <div class="topbar">
+      <div class="brand">
+        <span class="mark">${I.logo}</span>
+        <div><div class="name">Pulseproof</div><div class="kick">Pulse-based deepfake check</div></div>
+      </div>
+      <div class="right">
+        <span class="trust">${I.lock} ${engine === "backend" ? "GPU backend · face crops go to your server" : "On-device · nothing uploaded"}</span>
+        <button class=${"gear" + (advancedOpen ? " on" : "")} onClick=${() => setAdvancedOpen(o => !o)}>${I.gear} Advanced</button>
+      </div>
+      ${advancedOpen && html`<div class="adv">
+        <h3>Detection settings</h3>
+        <div class="fieldrow"><label>Engine</label>
+          <span class="seg">
+            <button class=${engine === "device" ? "on" : ""} onClick=${() => switchEngine("device")}>On-device</button>
+            <button class=${engine === "backend" ? "on" : ""} onClick=${() => switchEngine("backend")}>GPU backend</button>
+          </span></div>
+        ${engine === "backend" && html`<div class="backendrow">
+          <input id="burl" type="text" placeholder="https://…trycloudflare.com" value=${backendUrl}
+            onInput=${e => setBackendUrl(e.target.value.trim())} />
+          <button class="mini" onClick=${testBackend} disabled=${testing || !backendUrl}>${testing ? "Testing…" : "Test"}</button>
+        </div>
+        <div class="hint" style=${{ marginTop: 0, marginBottom: "6px" }}>
+          ${!backendInfo ? "Paste the backend URL, or open this page from the backend to connect automatically."
+            : backendInfo.error ? html`<span class="bad">Can't reach the backend at that URL.</span>`
+            : html`<span class="ok">Connected</span> · ${backendInfo.gpu} · ${backendInfo.rppg} · out-of-fold AUC ${(backendInfo.oof_auc || 0).toFixed(2)}`}
+        </div>`}
+        <div class="fieldrow"><label for="method">rPPG method</label>
+          <select id="method" value=${method} onChange=${e => setMethod(e.target.value)}>
+            <option value="pos">POS (Wang 2017)</option>
+            <option value="chrom">CHROM (de Haan 2013)</option>
+          </select></div>
+        <div class="fieldrow"><label for="thr">${engine === "backend" ? "Fake-probability cutoff" : "Coherence threshold"}</label>
+          <span style=${{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <input id="thr" type="range" min="0.05" max=${engine === "backend" ? "0.95" : "0.60"} step="0.01" value=${threshold} onInput=${e => setThreshold(+e.target.value)} />
+            <span class="val">${threshold.toFixed(2)}</span></span></div>
+        <div class="fieldrow"><label for="roi">Show face regions</label>
+          <label class="switch"><input id="roi" type="checkbox" checked=${showRoi} onChange=${e => setShowRoi(e.target.checked)} /><span class="sl"></span></label></div>
+        <div class="fieldrow"><label>Processing</label><span class="val" style=${{ minWidth: "auto" }}>${fps || "—"}</span></div>
+        <div class="hint">${engine === "backend"
+          ? `GPU backend: the server runs the trained Phase-2 classifier (${backendInfo && backendInfo.rppg ? backendInfo.rppg : "trained model"}) on face crops, with the same face geometry and features it was trained on. The cutoff defaults to the operating point chosen on held-out data. The rPPG method applies to on-device scoring only.`
+          : "The threshold is the authentic/synthetic boundary. On our benchmark real faces sit near 0.21 and fakes near 0.08."}</div>
+      </div>`}
+    </div>
+
+    ${blockedMsg && html`<div class="banner">${blockedMsg}</div>`}
+
+    <main>
+      <div class="left">
+        <div class=${"stage" + (mirror ? " mirror" : "")}>
+          <video ref=${videoRef} playsinline muted loop></video>
+          <canvas ref=${overlayRef}></canvas>
+          ${source && html`<span class=${"livechip " + source}><span class="dot"></span>${chipLabel}</span>`}
+          ${!source && html`<div class="hintcenter"><div><div class="ic">${I.face}</div><p>Camera preview appears here</p></div></div>`}
+        </div>
+        <div class="actions">
+          <button class="btn primary" onClick=${startCamera}>${I.cam} Start camera</button>
+          <label class="btn ghost filebtn">${I.upload} Upload video
+            <input type="file" accept="video/*" onChange=${e => { const f = e.target.files[0]; if (f) startFile(f); }} /></label>
+          <span class="statusline">${status}</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        ${cards.length === 0
+          ? html`<div class="empty"><div class="em-ic">${I.face}</div><div class="em-t">${emptyTitle}</div><div class="em-s">${emptySub}</div></div>`
+          : cards.map(c => html`<${Verdict} key=${c.id} i=${c.i} r=${c.r} TH=${threshold} total=${cards.length} />`)}
+        <details class="about">
+          <summary>${I.chev} How it works</summary>
+          <div class="body">A real heart pushes blood through the whole face, so the skin-color pulse (rPPG) at the forehead and both cheeks beats in step. Pulseproof builds a separate pulse for each region, band-passes it to 0.7–3 Hz, and measures how well the three agree. A generated face has no shared heartbeat, so the regions fall out of sync. <b>This is a live demo of that signal, not a trained classifier</b>, and it reads weak signals honestly rather than overstating them.</div>
+        </details>
+      </div>
+    </main>
+  </${React.Fragment}>`;
+}
+
+createRoot(document.getElementById("root")).render(html`<${App} />`);
+</script>
+</body>
+</html>

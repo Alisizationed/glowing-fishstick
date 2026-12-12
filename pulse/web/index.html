@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pulse Lab</title>
+<style>
+  /* Layout: full-bleed camera stage on the left, live per-face pulse cards on the right. */
+  :root {
+    --bg: #0b0e13;
+    --panel: #141a22;
+    --panel-2: #1b232d;
+    --fg: #e8edf2;
+    --muted: #8c99a6;
+    --line: #273340;
+    --accent: #ff4d6d;      /* pulse red */
+    --accent-2: #37e0a6;    /* good-signal green */
+    --warn: #ffb020;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  header .tag {
+    font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 1px;
+    color: var(--accent); border: 1px solid var(--accent); padding: 4px 7px; border-radius: 999px;
+  }
+  header .sub { color: var(--muted); font-size: 12px; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px;
+    padding: 16px 20px; align-items: start;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+  .stage {
+    position: relative; background: #000; border: 1px solid var(--line);
+    border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3; min-width: 0;
+  }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage video { object-fit: cover; transform: scaleX(-1); }   /* mirror for natural framing */
+  .stage canvas { transform: scaleX(-1); }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  button, select {
+    font: 500 13px var(--sans); color: var(--fg); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a0309; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+
+  .cards { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .card .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card .who { font-weight: 600; }
+  .card .bpm { font: 700 30px/1 var(--mono); font-variant-numeric: tabular-nums; }
+  .card .bpm small { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .card .meta { color: var(--muted); font: 12px var(--mono); margin-top: 2px; }
+  .wave { width: 100%; height: 46px; display: block; margin-top: 8px; }
+  .pill { font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .5px; padding: 3px 7px; border-radius: 999px; }
+  .pill.good { color: var(--accent-2); border: 1px solid var(--accent-2); }
+  .pill.weak { color: var(--warn); border: 1px solid var(--warn); }
+  .pill.bad  { color: var(--muted); border: 1px solid var(--line); }
+
+  .empty { color: var(--muted); padding: 24px 12px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+  .status { color: var(--muted); font: 12px var(--mono); margin-top: 10px; }
+  .legend { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  a { color: var(--accent-2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulse Lab</h1>
+  <span class="tag">rPPG</span>
+  <span class="sub">Remote heart rate from a webcam — one reading per face. Local &amp; private: video never leaves this browser.</span>
+</header>
+
+<main>
+  <section>
+    <div class="stage">
+      <video id="cam" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="controls">
+      <button id="startBtn" class="primary">Start camera</button>
+      <label class="chk"><span>Method</span>
+        <select id="method">
+          <option value="pos" selected>POS (Wang 2017)</option>
+          <option value="chrom">CHROM (de Haan 2013)</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="showRoi" checked /> show ROIs</label>
+      <span id="fps" class="status"></span>
+    </div>
+    <div class="legend">
+      Sit still, face the camera in even light. A stable reading needs ~10 s of buffer.
+      The green/amber pill is signal quality (spectral SNR) — treat amber readings as unreliable.
+    </div>
+    <div id="status" class="status">Camera idle.</div>
+  </section>
+
+  <aside>
+    <div id="cards" class="cards">
+      <div class="empty" id="emptyCard">No faces yet — start the camera.</div>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18";
+
+// ---------- config ----------
+const WIN_SEC = 10;          // analysis window length
+const TARGET_FPS = 30;       // uniform resample rate for rPPG
+const MIN_SEC = 6;           // need this much buffer before reporting a number
+const HR_MIN = 42, HR_MAX = 180;   // bpm search range
+const MAX_FACES = 5;
+const N = WIN_SEC * TARGET_FPS;     // samples in the resampled window
+
+// ---------- state ----------
+const video = document.getElementById("cam");
+const overlay = document.getElementById("overlay");
+const octx = overlay.getContext("2d");
+const roiCanvas = document.createElement("canvas");
+const rctx = roiCanvas.getContext("2d", { willReadFrequently: true });
+const statusEl = document.getElementById("status");
+const fpsEl = document.getElementById("fps");
+let landmarker = null, running = false, lastT = 0, frames = 0, fpsAcc = 0, fpsShown = 0;
+
+// per-face tracks keyed by a stable id (nearest-centroid matching)
+const tracks = new Map();   // id -> {cx,cy, samples:[{t,r,g,b}], bpm, snr, wave:[], lastSeen}
+let nextId = 1;
+
+// ---------- math helpers ----------
+const mean = a => a.reduce((s, x) => s + x, 0) / (a.length || 1);
+const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+
+function detrend(x) {                 // remove linear trend
+  const n = x.length, idx = [...Array(n).keys()];
+  const mx = (n - 1) / 2, my = mean(x);
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (i - mx) * (x[i] - my); den += (i - mx) ** 2; }
+  const b = den ? num / den : 0;
+  return x.map((v, i) => v - (my + b * (i - mx)));
+}
+function hann(x) {
+  const n = x.length;
+  return x.map((v, i) => v * 0.5 * (1 - Math.cos(2 * Math.PI * i / (n - 1))));
+}
+// periodogram peak over the HR band -> {bpm, snr}
+function estimateHR(sig, fps) {
+  const x = hann(detrend(sig));
+  const n = x.length;
+  let best = { p: -1, f: 0 }, total = 0;
+  const powers = [];
+  for (let bpm = HR_MIN; bpm <= HR_MAX; bpm += 1) {
+    const f = bpm / 60;
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) {
+      const ph = 2 * Math.PI * f * i / fps;
+      re += x[i] * Math.cos(ph); im += x[i] * Math.sin(ph);
+    }
+    const p = re * re + im * im;
+    powers.push({ bpm, p }); total += p;
+    if (p > best.p) best = { p, f: bpm };
+  }
+  // SNR: fraction of band power within +/-6 bpm of the peak
+  let peakBand = 0;
+  for (const { bpm, p } of powers) if (Math.abs(bpm - best.f) <= 6) peakBand += p;
+  const snr = total ? peakBand / total : 0;
+  return { bpm: best.f, snr };
+}
+
+// resample irregular (t,v) samples to a uniform grid of N points over WIN_SEC
+function resample(samples, pick) {
+  if (samples.length < 2) return null;
+  const t1 = samples[samples.length - 1].t;
+  const t0 = t1 - WIN_SEC;
+  const out = new Array(N);
+  let j = 0;
+  for (let k = 0; k < N; k++) {
+    const t = t0 + (k / (N - 1)) * WIN_SEC;
+    while (j < samples.length - 1 && samples[j + 1].t < t) j++;
+    const a = samples[j], b = samples[Math.min(j + 1, samples.length - 1)];
+    const span = (b.t - a.t) || 1e-6;
+    const w = Math.min(1, Math.max(0, (t - a.t) / span));
+    out[k] = pick(a) * (1 - w) + pick(b) * w;
+  }
+  return out;
+}
+
+// rPPG: build a 1-D pulse signal from the RGB traces
+function pulseSignal(samples, method) {
+  const R = resample(samples, s => s.r), G = resample(samples, s => s.g), B = resample(samples, s => s.b);
+  if (!R) return null;
+  const n = R.length;
+  const mr = mean(R), mg = mean(G), mb = mean(B);
+  const Rn = R.map(v => v / (mr || 1)), Gn = G.map(v => v / (mg || 1)), Bn = B.map(v => v / (mb || 1));
+  if (method === "chrom") {
+    const Xs = Rn.map((r, i) => 3 * r - 2 * Gn[i]);
+    const Ys = Rn.map((r, i) => 1.5 * r + Gn[i] - 1.5 * Bn[i]);
+    const a = std(Ys) ? std(Xs) / std(Ys) : 0;
+    return Xs.map((x, i) => x - a * Ys[i]);
+  }
+  // POS (plane-orthogonal-to-skin)
+  const S1 = Gn.map((g, i) => g - Bn[i]);
+  const S2 = Gn.map((g, i) => g + Bn[i] - 2 * Rn[i]);
+  const a = std(S2) ? std(S1) / std(S2) : 0;
+  return S1.map((s, i) => s + a * S2[i]);
+}
+
+// ---------- ROI extraction ----------
+// Build forehead + two cheek boxes from the face's landmark bounding box, read mean RGB.
+function roiMeanRGB(lms, vw, vh) {
+  let minx = 1, miny = 1, maxx = 0, maxy = 0;
+  for (const p of lms) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+  const fx = minx * vw, fy = miny * vh, fw = (maxx - minx) * vw, fh = (maxy - miny) * vh;
+  const boxes = [
+    [0.30, 0.06, 0.40, 0.16],  // forehead
+    [0.14, 0.52, 0.22, 0.20],  // left cheek
+    [0.64, 0.52, 0.22, 0.20],  // right cheek
+  ].map(([rx, ry, rw, rh]) => [fx + rx * fw, fy + ry * fh, rw * fw, rh * fh]);
+
+  let r = 0, g = 0, b = 0, cnt = 0;
+  for (const [bx, by, bw, bh] of boxes) {
+    const x = Math.max(0, bx | 0), y = Math.max(0, by | 0);
+    const w = Math.max(1, Math.min(vw - x, bw | 0)), h = Math.max(1, Math.min(vh - y, bh | 0));
+    const d = rctx.getImageData(x, y, w, h).data;
+    for (let i = 0; i < d.length; i += 4) {
+      // light skin gate: drop very dark / blown-out pixels
+      const rr = d[i], gg = d[i + 1], bb = d[i + 2];
+      if (rr + gg + bb < 90 || rr + gg + bb > 735) continue;
+      r += rr; g += gg; b += bb; cnt++;
+    }
+  }
+  if (!cnt) return null;
+  return { r: r / cnt, g: g / cnt, b: b / cnt, boxes };
+}
+
+// ---------- tracking ----------
+function assignTrack(cx, cy) {
+  let best = null, bestD = 0.12; // normalized distance threshold
+  for (const [id, t] of tracks) {
+    const d = Math.hypot(cx - t.cx, cy - t.cy);
+    if (d < bestD) { bestD = d; best = id; }
+  }
+  if (best == null) {
+    best = nextId++;
+    tracks.set(best, { cx, cy, samples: [], bpm: null, snr: 0, wave: [], lastSeen: 0 });
+  }
+  const t = tracks.get(best); t.cx = cx; t.cy = cy;
+  return best;
+}
+
+// ---------- main loop ----------
+async function loop() {
+  if (!running) return;
+  const now = performance.now() / 1000;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (vw && vh) {
+    if (roiCanvas.width !== vw) { roiCanvas.width = vw; roiCanvas.height = vh; overlay.width = vw; overlay.height = vh; }
+    rctx.drawImage(video, 0, 0, vw, vh);
+    const res = landmarker.detectForVideo(video, now * 1000);
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    const seen = new Set();
+    if (res.faceLandmarks) {
+      for (const lms of res.faceLandmarks.slice(0, MAX_FACES)) {
+        let cx = 0, cy = 0; for (const p of lms) { cx += p.x; cy += p.y; } cx /= lms.length; cy /= lms.length;
+        const id = assignTrack(cx, cy); seen.add(id);
+        const t = tracks.get(id); t.lastSeen = now;
+        const roi = roiMeanRGB(lms, vw, vh);
+        if (roi) {
+          t.samples.push({ t: now, r: roi.r, g: roi.g, b: roi.b });
+          const cutoff = now - WIN_SEC; while (t.samples.length && t.samples[0].t < cutoff) t.samples.shift();
+          drawFace(lms, roi, t, vw, vh);
+        }
+      }
+    }
+    // drop stale tracks
+    for (const [id, t] of [...tracks]) if (now - t.lastSeen > 1.5) tracks.delete(id);
+
+    // fps meter
+    frames++; fpsAcc += now - (lastT || now); lastT = now;
+    if (frames % 15 === 0) { fpsShown = 15 / fpsAcc; fpsAcc = 0; fpsEl.textContent = `~${fpsShown.toFixed(0)} fps`; }
+  }
+  requestAnimationFrame(loop);
+}
+
+const method = document.getElementById("method");
+const showRoi = document.getElementById("showRoi");
+
+function drawFace(lms, roi, t, vw, vh) {
+  let minx = 1, miny = 1, maxx = 0, maxy = 0;
+  for (const p of lms) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+  octx.lineWidth = 2; octx.strokeStyle = "rgba(255,77,109,.9)";
+  octx.strokeRect(minx * vw, miny * vh, (maxx - minx) * vw, (maxy - miny) * vh);
+  if (showRoi.checked) {
+    octx.strokeStyle = "rgba(55,224,166,.9)"; octx.lineWidth = 1.5;
+    for (const [bx, by, bw, bh] of roi.boxes) octx.strokeRect(bx, by, bw, bh);
+  }
+  if (t.bpm) {
+    const label = `${Math.round(t.bpm)} bpm`;
+    octx.save(); octx.scale(-1, 1);           // un-mirror text
+    octx.font = "600 18px ui-monospace, monospace";
+    const tx = -(maxx * vw), ty = miny * vh - 8;
+    octx.fillStyle = "rgba(0,0,0,.6)"; octx.fillRect(tx, ty - 16, 92, 20);
+    octx.fillStyle = "#ff4d6d"; octx.fillText(label, tx + 5, ty);
+    octx.restore();
+  }
+}
+
+// analysis ticker (every 1s): recompute HR per track
+setInterval(() => {
+  const m = method.value;
+  for (const t of tracks.values()) {
+    const dur = t.samples.length ? (t.samples[t.samples.length - 1].t - t.samples[0].t) : 0;
+    if (dur < MIN_SEC) { t.bpm = null; t.snr = 0; continue; }
+    const sig = pulseSignal(t.samples, m);
+    if (!sig) continue;
+    const { bpm, snr } = estimateHR(sig, TARGET_FPS);
+    t.bpm = bpm; t.snr = snr;
+    t.wave = sig.slice(-Math.round(TARGET_FPS * 4)); // last 4s for the sparkline
+  }
+  renderCards();
+}, 1000);
+
+// ---------- cards ----------
+const cards = document.getElementById("cards");
+function qualityPill(snr) {
+  if (snr >= 0.35) return `<span class="pill good">good</span>`;
+  if (snr >= 0.18) return `<span class="pill weak">weak</span>`;
+  return `<span class="pill bad">acquiring</span>`;
+}
+function wavePath(w) {
+  if (!w || w.length < 2) return "";
+  const W = 300, H = 46, mn = Math.min(...w), mx = Math.max(...w), rng = (mx - mn) || 1;
+  return w.map((v, i) => `${i ? "L" : "M"}${(i / (w.length - 1) * W).toFixed(1)} ${(H - ((v - mn) / rng) * (H - 6) - 3).toFixed(1)}`).join(" ");
+}
+function renderCards() {
+  const ids = [...tracks.keys()];
+  if (!ids.length) { cards.innerHTML = `<div class="empty">No faces detected.</div>`; return; }
+  cards.innerHTML = ids.map((id, i) => {
+    const t = tracks.get(id);
+    const bpm = t.bpm ? Math.round(t.bpm) : "--";
+    const dur = t.samples.length ? (t.samples[t.samples.length - 1].t - t.samples[0].t) : 0;
+    return `<div class="card">
+      <div class="row">
+        <span class="who">Face ${i + 1}</span>
+        ${t.bpm ? qualityPill(t.snr) : `<span class="pill bad">buffering ${Math.min(100, (dur / MIN_SEC * 100) | 0)}%</span>`}
+      </div>
+      <div class="row">
+        <span class="bpm">${bpm}<small> bpm</small></span>
+        <span class="meta">SNR ${(t.snr * 100).toFixed(0)}%</span>
+      </div>
+      <svg class="wave" viewBox="0 0 300 46" preserveAspectRatio="none">
+        <path d="${wavePath(t.wave)}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+      </svg>
+    </div>`;
+  }).join("");
+}
+
+// ---------- startup ----------
+async function start() {
+  const btn = document.getElementById("startBtn");
+  btn.disabled = true; statusEl.textContent = "Loading face model…";
+  try {
+    const fileset = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm");
+    landmarker = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      },
+      runningMode: "VIDEO", numFaces: MAX_FACES,
+    });
+    statusEl.textContent = "Requesting camera…";
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" }, audio: false });
+    video.srcObject = stream; await video.play();
+    running = true; btn.textContent = "Running"; statusEl.textContent = "Live. Hold still for a stable reading.";
+    requestAnimationFrame(loop);
+  } catch (e) {
+    btn.disabled = false; statusEl.textContent = "Error: " + (e && e.message ? e.message : e);
+  }
+}
+document.getElementById("startBtn").addEventListener("click", start);
+</script>
+</body>
+</html>

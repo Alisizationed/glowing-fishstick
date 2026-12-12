@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pulse Lab — Deepfake Detector</title>
+<style>
+  /* Live pulse-coherence deepfake detector. One real heart beats coherently across
+     forehead + both cheeks; a generated face does not. We extract a separate rPPG
+     pulse from each region, band-pass to the cardiac band, and score how well they agree. */
+  :root {
+    --bg: #0b0e13;
+    --panel: #141a22;
+    --panel-2: #1b232d;
+    --fg: #e8edf2;
+    --muted: #8c99a6;
+    --line: #273340;
+    --accent: #2a7de1;       /* brand blue */
+    --real: #2e8b57;         /* authentic green */
+    --fake: #c8322d;         /* synthetic red */
+    --warn: #ffb020;         /* uncertain amber */
+    --fh: #4fc3f7;           /* forehead trace */
+    --lc: #37e0a6;           /* left cheek trace */
+    --rc: #ffb020;           /* right cheek trace */
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  header .tag {
+    font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 1px;
+    color: var(--accent); border: 1px solid var(--accent); padding: 4px 7px; border-radius: 999px;
+  }
+  header .sub { color: var(--muted); font-size: 12px; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px;
+    padding: 16px 20px; align-items: start;
+  }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+  /* Desktop: fit the whole app in the viewport height — no page scroll. */
+  @media (min-width: 921px) {
+    body { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+    main { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+    section { display: flex; flex-direction: column; min-height: 0; }
+    .stage { aspect-ratio: auto; flex: 1 1 auto; min-height: 120px; }
+    aside { height: 100%; min-height: 0; overflow-y: auto; }
+  }
+
+  .stage {
+    position: relative; background: #000; border: 1px solid var(--line);
+    border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3; min-width: 0;
+  }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage video { object-fit: cover; }
+  .stage.mirror video, .stage.mirror canvas { transform: scaleX(-1); }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  button, select {
+    font: 500 13px var(--sans); color: var(--fg); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+  input[type=range] { accent-color: var(--accent); }
+  .filebtn { position: relative; overflow: hidden; }
+  .filebtn input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  .legend { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .status { color: var(--muted); font: 12px var(--mono); margin-top: 10px; }
+
+  .cards { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; border-left: 4px solid var(--line);
+  }
+  .card.real { border-left-color: var(--real); }
+  .card.fake { border-left-color: var(--fake); }
+  .card.warn { border-left-color: var(--warn); }
+  .card .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card .who { font-weight: 600; }
+  .verdict { font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .6px; padding: 5px 9px; border-radius: 999px; }
+  .verdict.real { color: var(--real); border: 1px solid var(--real); }
+  .verdict.fake { color: var(--fake); border: 1px solid var(--fake); }
+  .verdict.warn { color: var(--warn); border: 1px solid var(--warn); }
+  .verdict.idle { color: var(--muted); border: 1px solid var(--line); }
+
+  .coh { margin-top: 10px; }
+  .coh .lab { display: flex; justify-content: space-between; color: var(--muted); font: 11px var(--mono); }
+  .meter { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin-top: 4px; position: relative; }
+  .meter > i { display: block; height: 100%; border-radius: 999px; transition: width .4s ease, background .4s ease; }
+  .meter .thresh { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--fg); opacity: .5; }
+
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .metrics .m { background: var(--panel-2); border-radius: 8px; padding: 6px 8px; }
+  .metrics .m .k { color: var(--muted); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .4px; }
+  .metrics .m .v { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; }
+
+  .waves { margin-top: 10px; }
+  .waves .wlab { display: flex; gap: 12px; color: var(--muted); font: 10px var(--mono); margin-bottom: 2px; }
+  .waves .wlab b { font-weight: 700; }
+  .wave { width: 100%; height: 54px; display: block; background: var(--panel-2); border-radius: 8px; }
+
+  .empty { color: var(--muted); padding: 24px 12px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .note b { color: var(--fg); }
+  a { color: var(--real); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulse Lab · Deepfake Detector</h1>
+  <span class="tag">rPPG coherence</span>
+  <span class="sub">One real heart beats coherently across the face. A generated face doesn't. Local &amp; private — video never leaves this browser.</span>
+</header>
+
+<main>
+  <section>
+    <div class="stage mirror" id="stage">
+      <video id="cam" playsinline muted loop></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="controls">
+      <button id="startBtn" class="primary">Start camera</button>
+      <button class="filebtn">Load video file…<input type="file" id="fileInput" accept="video/*" /></button>
+      <label class="chk"><span>Method</span>
+        <select id="method">
+          <option value="pos" selected>POS (Wang 2017)</option>
+          <option value="chrom">CHROM (de Haan 2013)</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="showRoi" checked /> ROIs</label>
+      <span id="fps" class="status"></span>
+    </div>
+    <div class="controls">
+      <label class="chk" style="gap:10px">
+        <span>Coherence threshold</span>
+        <input type="range" id="thresh" min="0.05" max="0.60" step="0.01" value="0.30" style="width:160px" />
+        <span id="threshVal" class="status" style="margin:0">0.30</span>
+      </label>
+    </div>
+    <div class="legend">
+      Sit still in even light for ~10&nbsp;s. <b>Authentic</b> = the forehead and both cheeks carry the
+      <i>same</i> pulse (high inter-region coherence). <b>Synthetic</b> = regions don't agree, the hallmark of a
+      regenerated face. The threshold is a demo knob — move it to see the decision boundary.
+    </div>
+    <div id="status" class="status">Idle. Start the camera, or load a clip to test a known fake.</div>
+  </section>
+
+  <aside>
+    <div id="cards" class="cards">
+      <div class="empty" id="emptyCard">No faces yet.</div>
+    </div>
+    <div class="note">
+      <b>How it reads the number.</b> Per face we build a separate POS/CHROM pulse for forehead, left
+      cheek and right cheek, band-pass each to 0.7–3&nbsp;Hz, and take the mean pairwise correlation
+      (<i>coherence</i>). On our benchmark real faces sit at ≈0.21 and FOMM/Wav2Lip fakes at ≈0.08
+      (cross-generator clip AUC ≈0.80). This live build is a heuristic demo of that signal, not the
+      trained classifier — it's honest about low SNR (watch the per-region waves) and won't overclaim.
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18";
+
+// ---------- config ----------
+const WIN_SEC = 10;          // analysis window length
+const TARGET_FPS = 30;       // uniform resample rate for rPPG
+const MIN_SEC = 8;           // need this much buffer before a verdict
+const HR_MIN = 42, HR_MAX = 180;
+const BAND_LO = 0.7, BAND_HI = 3.0;   // cardiac band (Hz) for coherence
+const MAX_FACES = 5;
+const N = WIN_SEC * TARGET_FPS;
+const REGIONS = ["fh", "lc", "rc"];   // forehead, left cheek, right cheek
+
+// ---------- state ----------
+const stage = document.getElementById("stage");
+const video = document.getElementById("cam");
+const overlay = document.getElementById("overlay");
+const octx = overlay.getContext("2d");
+const roiCanvas = document.createElement("canvas");
+const rctx = roiCanvas.getContext("2d", { willReadFrequently: true });
+const statusEl = document.getElementById("status");
+const fpsEl = document.getElementById("fps");
+const threshEl = document.getElementById("thresh");
+const threshVal = document.getElementById("threshVal");
+let landmarker = null, running = false, lastT = 0, frames = 0, fpsAcc = 0;
+let currentStream = null, fileMode = false;
+
+threshEl.addEventListener("input", () => { threshVal.textContent = (+threshEl.value).toFixed(2); renderCards(); });
+
+// per-face tracks keyed by nearest-centroid matching
+const tracks = new Map();   // id -> {cx,cy, samples:[{t, fh:{r,g,b}, lc, rc}], lastSeen, result}
+let nextId = 1;
+
+// ---------- math helpers ----------
+const mean = a => a.reduce((s, x) => s + x, 0) / (a.length || 1);
+const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+
+function detrend(x) {
+  const n = x.length;
+  const mx = (n - 1) / 2, my = mean(x);
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (i - mx) * (x[i] - my); den += (i - mx) ** 2; }
+  const b = den ? num / den : 0;
+  return x.map((v, i) => v - (my + b * (i - mx)));
+}
+function hann(x) {
+  const n = x.length;
+  return x.map((v, i) => v * 0.5 * (1 - Math.cos(2 * Math.PI * i / (n - 1))));
+}
+function pearson(a, b) {
+  const ma = mean(a), mb = mean(b);
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] - ma, y = b[i] - mb; num += x * y; da += x * x; db += y * y; }
+  return (da && db) ? num / Math.sqrt(da * db) : 0;
+}
+// DFT band-pass: keep only bins inside [lo,hi] Hz. O(n^2) but n=300 at 1 Hz — fine.
+function bandpass(x, fps, lo, hi) {
+  const n = x.length, re = new Array(n), im = new Array(n);
+  for (let k = 0; k < n; k++) {
+    let sr = 0, si = 0;
+    for (let i = 0; i < n; i++) { const ph = -2 * Math.PI * k * i / n; sr += x[i] * Math.cos(ph); si += x[i] * Math.sin(ph); }
+    const f = (k <= n / 2 ? k : n - k) * fps / n;
+    if (f < lo || f > hi) { re[k] = 0; im[k] = 0; } else { re[k] = sr; im[k] = si; }
+  }
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = 0; k < n; k++) { const ph = 2 * Math.PI * k * i / n; s += re[k] * Math.cos(ph) - im[k] * Math.sin(ph); }
+    out[i] = s / n;
+  }
+  return out;
+}
+// periodogram peak over the HR band -> {bpm, snr}
+function estimateHR(sig, fps) {
+  const x = hann(detrend(sig));
+  const n = x.length;
+  let best = { p: -1, f: 0 }, total = 0;
+  const powers = [];
+  for (let bpm = HR_MIN; bpm <= HR_MAX; bpm += 1) {
+    const f = bpm / 60;
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const ph = 2 * Math.PI * f * i / fps; re += x[i] * Math.cos(ph); im += x[i] * Math.sin(ph); }
+    const p = re * re + im * im;
+    powers.push({ bpm, p }); total += p;
+    if (p > best.p) best = { p, f: bpm };
+  }
+  let peakBand = 0;
+  for (const { bpm, p } of powers) if (Math.abs(bpm - best.f) <= 6) peakBand += p;
+  return { bpm: best.f, snr: total ? peakBand / total : 0 };
+}
+
+// resample irregular (t,v) to uniform N points over WIN_SEC
+function resample(samples, pick) {
+  if (samples.length < 2) return null;
+  const t1 = samples[samples.length - 1].t, t0 = t1 - WIN_SEC;
+  const out = new Array(N);
+  let j = 0;
+  for (let k = 0; k < N; k++) {
+    const t = t0 + (k / (N - 1)) * WIN_SEC;
+    while (j < samples.length - 1 && samples[j + 1].t < t) j++;
+    const a = samples[j], b = samples[Math.min(j + 1, samples.length - 1)];
+    const span = (b.t - a.t) || 1e-6;
+    const w = Math.min(1, Math.max(0, (t - a.t) / span));
+    out[k] = pick(a) * (1 - w) + pick(b) * w;
+  }
+  return out;
+}
+// rPPG pulse from one region's RGB trace
+function pulseSignal(samples, region, method) {
+  const R = resample(samples, s => s[region].r),
+        G = resample(samples, s => s[region].g),
+        B = resample(samples, s => s[region].b);
+  if (!R) return null;
+  const mr = mean(R), mg = mean(G), mb = mean(B);
+  const Rn = R.map(v => v / (mr || 1)), Gn = G.map(v => v / (mg || 1)), Bn = B.map(v => v / (mb || 1));
+  if (method === "chrom") {
+    const Xs = Rn.map((r, i) => 3 * r - 2 * Gn[i]);
+    const Ys = Rn.map((r, i) => 1.5 * r + Gn[i] - 1.5 * Bn[i]);
+    const a = std(Ys) ? std(Xs) / std(Ys) : 0;
+    return Xs.map((x, i) => x - a * Ys[i]);
+  }
+  const S1 = Gn.map((g, i) => g - Bn[i]);
+  const S2 = Gn.map((g, i) => g + Bn[i] - 2 * Rn[i]);
+  const a = std(S2) ? std(S1) / std(S2) : 0;
+  return S1.map((s, i) => s + a * S2[i]);
+}
+
+// ---------- ROI extraction: separate mean RGB per region ----------
+function roiBoxes(lms, vw, vh) {
+  let minx = 1, miny = 1, maxx = 0, maxy = 0;
+  for (const p of lms) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+  const fx = minx * vw, fy = miny * vh, fw = (maxx - minx) * vw, fh = (maxy - miny) * vh;
+  const defs = {
+    fh: [0.30, 0.06, 0.40, 0.16],   // forehead
+    lc: [0.14, 0.52, 0.22, 0.20],   // left cheek
+    rc: [0.64, 0.52, 0.22, 0.20],   // right cheek
+  };
+  const out = {};
+  for (const k of REGIONS) { const [rx, ry, rw, rh] = defs[k]; out[k] = [fx + rx * fw, fy + ry * fh, rw * fw, rh * fh]; }
+  return { boxes: out, bbox: [minx * vw, miny * vh, (maxx - minx) * vw, (maxy - miny) * vh] };
+}
+function regionMeanRGB(box, vw, vh) {
+  const [bx, by, bw, bh] = box;
+  const x = Math.max(0, bx | 0), y = Math.max(0, by | 0);
+  const w = Math.max(1, Math.min(vw - x, bw | 0)), h = Math.max(1, Math.min(vh - y, bh | 0));
+  const d = rctx.getImageData(x, y, w, h).data;
+  let r = 0, g = 0, b = 0, cnt = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const rr = d[i], gg = d[i + 1], bb = d[i + 2];
+    if (rr + gg + bb < 90 || rr + gg + bb > 735) continue;   // skin gate
+    r += rr; g += gg; b += bb; cnt++;
+  }
+  return cnt ? { r: r / cnt, g: g / cnt, b: b / cnt } : null;
+}
+
+// ---------- tracking ----------
+function assignTrack(cx, cy) {
+  let best = null, bestD = 0.12;
+  for (const [id, t] of tracks) {
+    const d = Math.hypot(cx - t.cx, cy - t.cy);
+    if (d < bestD) { bestD = d; best = id; }
+  }
+  if (best == null) {
+    best = nextId++;
+    tracks.set(best, { cx, cy, samples: [], lastSeen: 0, result: null });
+  }
+  const t = tracks.get(best); t.cx = cx; t.cy = cy;
+  return best;
+}
+
+// ---------- main loop ----------
+const method = document.getElementById("method");
+const showRoi = document.getElementById("showRoi");
+
+function loop() {
+  if (!running) return;
+  const now = performance.now() / 1000;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (vw && vh) {
+    if (roiCanvas.width !== vw) { roiCanvas.width = vw; roiCanvas.height = vh; overlay.width = vw; overlay.height = vh; }
+    rctx.drawImage(video, 0, 0, vw, vh);
+    let res;
+    try { res = landmarker.detectForVideo(video, now * 1000); } catch { res = null; }
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    if (res && res.faceLandmarks) {
+      for (const lms of res.faceLandmarks.slice(0, MAX_FACES)) {
+        let cx = 0, cy = 0; for (const p of lms) { cx += p.x; cy += p.y; } cx /= lms.length; cy /= lms.length;
+        const id = assignTrack(cx, cy);
+        const t = tracks.get(id); t.lastSeen = now;
+        const { boxes, bbox } = roiBoxes(lms, vw, vh);
+        const sample = { t: now };
+        let ok = true;
+        for (const k of REGIONS) { const m = regionMeanRGB(boxes[k], vw, vh); if (!m) { ok = false; break; } sample[k] = m; }
+        if (ok) {
+          t.samples.push(sample);
+          const cutoff = now - WIN_SEC; while (t.samples.length && t.samples[0].t < cutoff) t.samples.shift();
+        }
+        drawFace(bbox, boxes, t, vw);
+      }
+    }
+    for (const [id, t] of [...tracks]) if (now - t.lastSeen > 1.5) tracks.delete(id);
+    frames++; fpsAcc += now - (lastT || now); lastT = now;
+    if (frames % 15 === 0) { fpsEl.textContent = `~${(15 / fpsAcc).toFixed(0)} fps`; fpsAcc = 0; }
+  }
+  requestAnimationFrame(loop);
+}
+
+function verdictColor(r) {
+  if (!r || r.state === "idle") return "rgba(140,153,166,.8)";
+  if (r.state === "real") return "#2e8b57";
+  if (r.state === "fake") return "#c8322d";
+  return "#ffb020";
+}
+function drawFace(bbox, boxes, t, vw) {
+  const r = t.result;
+  octx.lineWidth = 2.5; octx.strokeStyle = verdictColor(r);
+  octx.strokeRect(bbox[0], bbox[1], bbox[2], bbox[3]);
+  if (showRoi.checked) {
+    const cols = { fh: "#4fc3f7", lc: "#37e0a6", rc: "#ffb020" };
+    octx.lineWidth = 1.5;
+    for (const k of REGIONS) { octx.strokeStyle = cols[k]; const [bx, by, bw, bh] = boxes[k]; octx.strokeRect(bx, by, bw, bh); }
+  }
+  if (r && r.state !== "idle") {
+    const label = r.state === "real" ? "AUTHENTIC" : r.state === "fake" ? "SYNTHETIC?" : "UNCERTAIN";
+    octx.save();
+    const mirrored = stage.classList.contains("mirror");
+    if (mirrored) octx.scale(-1, 1);
+    octx.font = "700 16px ui-monospace, monospace";
+    const tx = mirrored ? -(bbox[0] + bbox[2]) : bbox[0];
+    const ty = bbox[1] - 8;
+    const w = octx.measureText(label).width + 12;
+    octx.fillStyle = "rgba(0,0,0,.65)"; octx.fillRect(tx, ty - 16, w, 21);
+    octx.fillStyle = verdictColor(r); octx.fillText(label, tx + 6, ty);
+    octx.restore();
+  }
+}
+
+// ---------- analysis ticker: compute coherence + verdict per face ----------
+setInterval(() => {
+  const m = method.value, TH = +threshEl.value;
+  for (const t of tracks.values()) {
+    const dur = t.samples.length ? (t.samples[t.samples.length - 1].t - t.samples[0].t) : 0;
+    if (dur < MIN_SEC) { t.result = { state: "idle", progress: Math.min(100, dur / MIN_SEC * 100) }; continue; }
+    // per-region pulse → band-passed cardiac waveform
+    const bp = {}, hr = {}, snr = {};
+    let good = true;
+    for (const k of REGIONS) {
+      const sig = pulseSignal(t.samples, k, m);
+      if (!sig) { good = false; break; }
+      const est = estimateHR(sig, TARGET_FPS);
+      hr[k] = est.bpm; snr[k] = est.snr;
+      bp[k] = bandpass(sig, TARGET_FPS, BAND_LO, BAND_HI);
+    }
+    if (!good) { t.result = { state: "idle", progress: 100 }; continue; }
+    // inter-region coherence = mean of the 3 pairwise correlations
+    const pairs = [["fh","lc"],["fh","rc"],["lc","rc"]];
+    const corrs = pairs.map(([a,b]) => pearson(bp[a], bp[b]));
+    const coh = mean(corrs);
+    const hrStd = std(REGIONS.map(k => hr[k]));
+    const snrMean = mean(REGIONS.map(k => snr[k]));
+    // verdict: coherence vs threshold, with a hysteresis band around it
+    const hi = TH + 0.06, lo = TH - 0.06;
+    let state;
+    if (coh >= hi) state = "real";
+    else if (coh <= lo) state = "fake";
+    else state = "warn";
+    // probability-of-authentic (logistic on coherence), for the readout only
+    const pReal = 1 / (1 + Math.exp(-(coh - TH) / 0.08));
+    t.result = {
+      state, coh, corrs, hr, hrStd, snr: snrMean, pReal, TH,
+      wave: { fh: bp.fh.slice(-Math.round(TARGET_FPS*4)), lc: bp.lc.slice(-Math.round(TARGET_FPS*4)), rc: bp.rc.slice(-Math.round(TARGET_FPS*4)) },
+    };
+  }
+  renderCards();
+}, 1000);
+
+// ---------- cards ----------
+const cards = document.getElementById("cards");
+function wavePath(w, W, H) {
+  if (!w || w.length < 2) return "";
+  const mn = Math.min(...w), mx = Math.max(...w), rng = (mx - mn) || 1;
+  return w.map((v, i) => `${i ? "L" : "M"}${(i / (w.length - 1) * W).toFixed(1)} ${(H - ((v - mn) / rng) * (H - 8) - 4).toFixed(1)}`).join(" ");
+}
+function renderCards() {
+  const ids = [...tracks.keys()];
+  if (!ids.length) { cards.innerHTML = `<div class="empty">No faces detected.</div>`; return; }
+  const TH = +threshEl.value;
+  cards.innerHTML = ids.map((id, i) => {
+    const t = tracks.get(id), r = t.result;
+    if (!r || r.state === "idle") {
+      const prog = r ? (r.progress | 0) : 0;
+      return `<div class="card"><div class="row"><span class="who">Face ${i + 1}</span>
+        <span class="verdict idle">analyzing ${prog}%</span></div>
+        <div class="coh"><div class="meter"><i style="width:${prog}%;background:var(--muted)"></i></div></div></div>`;
+    }
+    const cls = r.state;
+    const vlabel = r.state === "real" ? "Authentic" : r.state === "fake" ? "Likely synthetic" : "Uncertain";
+    const cohPct = Math.max(0, Math.min(1, r.coh)) * 100;
+    const threshPct = Math.max(0, Math.min(1, TH)) * 100;
+    const barCol = r.state === "real" ? "var(--real)" : r.state === "fake" ? "var(--fake)" : "var(--warn)";
+    const hrMean = Math.round(mean(REGIONS.map(k => r.hr[k])));
+    return `<div class="card ${cls}">
+      <div class="row">
+        <span class="who">Face ${i + 1}</span>
+        <span class="verdict ${cls}">${vlabel}</span>
+      </div>
+      <div class="coh">
+        <div class="lab"><span>pulse coherence</span><span>${r.coh.toFixed(3)} · P(real) ${(r.pReal*100).toFixed(0)}%</span></div>
+        <div class="meter"><i style="width:${cohPct}%;background:${barCol}"></i><span class="thresh" style="left:${threshPct}%"></span></div>
+      </div>
+      <div class="metrics">
+        <div class="m"><div class="k">heart rate</div><div class="v">${hrMean} <span style="font-size:11px;color:var(--muted)">bpm</span></div></div>
+        <div class="m"><div class="k">HR spread</div><div class="v">${r.hrStd.toFixed(1)}</div></div>
+        <div class="m"><div class="k">SNR</div><div class="v">${(r.snr*100).toFixed(0)}%</div></div>
+      </div>
+      <div class="waves">
+        <div class="wlab"><span><b style="color:var(--fh)">■</b> forehead</span><span><b style="color:var(--lc)">■</b> left cheek</span><span><b style="color:var(--rc)">■</b> right cheek</span></div>
+        <svg class="wave" viewBox="0 0 300 54" preserveAspectRatio="none">
+          <path d="${wavePath(r.wave.fh,300,54)}" fill="none" stroke="var(--fh)" stroke-width="1.5"/>
+          <path d="${wavePath(r.wave.lc,300,54)}" fill="none" stroke="var(--lc)" stroke-width="1.5"/>
+          <path d="${wavePath(r.wave.rc,300,54)}" fill="none" stroke="var(--rc)" stroke-width="1.5"/>
+        </svg>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+// ---------- model + sources ----------
+async function ensureModel() {
+  if (landmarker) return;
+  statusEl.textContent = "Loading face model…";
+  const fileset = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm");
+  landmarker = await FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
+    runningMode: "VIDEO", numFaces: MAX_FACES,
+  });
+}
+function resetTracks() { tracks.clear(); nextId = 1; renderCards(); }
+
+async function startCamera() {
+  const btn = document.getElementById("startBtn");
+  btn.disabled = true;
+  try {
+    await ensureModel();
+    statusEl.textContent = "Requesting camera…";
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" }, audio: false });
+    currentStream = stream; fileMode = false;
+    stage.classList.add("mirror");
+    video.srcObject = stream; video.src = ""; video.muted = true;
+    await video.play();
+    resetTracks();
+    running = true; btn.textContent = "Camera running"; btn.disabled = false;
+    statusEl.textContent = "Live. Hold still ~10 s for a verdict.";
+    requestAnimationFrame(loop);
+  } catch (e) {
+    btn.disabled = false; statusEl.textContent = "Error: " + (e && e.message ? e.message : e);
+  }
+}
+
+async function startFile(file) {
+  try {
+    await ensureModel();
+    if (currentStream) { currentStream.getTracks().forEach(tr => tr.stop()); currentStream = null; }
+    fileMode = true;
+    stage.classList.remove("mirror");       // don't mirror a loaded clip
+    video.srcObject = null;
+    video.src = URL.createObjectURL(file);
+    video.muted = true; video.loop = true;
+    await video.play();
+    resetTracks();
+    document.getElementById("startBtn").textContent = "Start camera";
+    running = true;
+    statusEl.textContent = `Playing “${file.name}”. Scoring its pulse coherence…`;
+    requestAnimationFrame(loop);
+  } catch (e) {
+    statusEl.textContent = "Error: " + (e && e.message ? e.message : e);
+  }
+}
+
+document.getElementById("startBtn").addEventListener("click", startCamera);
+document.getElementById("fileInput").addEventListener("change", e => { const f = e.target.files[0]; if (f) startFile(f); });
+</script>
+</body>
+</html>

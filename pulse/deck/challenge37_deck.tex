@@ -1,0 +1,413 @@
+% Challenge #37 — "Five faces, five heartbeats, one fake"
+% Judge-facing technical deck. Inline TikZ/pgfplots, plus one image in figs/
+% (demo_strip.jpg) -- upload the figs/ folder too when moving to Overleaf.
+% Compile: latexmk -pdf challenge37_deck.tex   (pdflatex; Overleaf-ready)
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usetheme{metropolis}
+\metroset{block=fill, numbering=fraction, progressbar=foot}
+
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\graphicspath{{figs/}}
+
+% --- restrained accent palette -----------------------------------------
+\definecolor{accent}{HTML}{2A7DE1}   % pulse blue
+\definecolor{fake}{HTML}{C8322D}     % fake red
+\definecolor{ok}{HTML}{2E8B57}       % real green
+\setbeamercolor{frametitle}{bg=accent}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{alerted text}{fg=fake}
+
+\newcommand{\real}{\textcolor{ok}{\textbf{real}}}
+\newcommand{\unit}[1]{\,\text{#1}}
+
+\title{Five faces, five heartbeats, one fake}
+\subtitle{A webcam-pulse (rPPG) deepfake detector \\ \textit{Pulse, not provenance}}
+\author{Team \textemdash\textemdash\ \footnotesize(Challenge \#37)}
+\date{}
+\institute{TUM / UTM FCIM --- Hackathon}
+
+\begin{document}
+
+\maketitle
+
+% 2 -----------------------------------------------------------------------
+\begin{frame}{The problem \& how we are judged}
+  A deepfake has a face but \alert{no heart}. A real face, lit by ambient light,
+  shows a tiny periodic color change as blood pulses through the skin --- remote
+  photoplethysmography (\textbf{rPPG}). We read that pulse from webcam video alone.
+
+  \vspace{0.6em}
+  \begin{columns}[t]
+    \column{0.5\textwidth}
+      \begin{block}{Metric 1 --- accuracy}
+        \textbf{Heart-rate MAE} vs.\ an oximeter ground truth. \\
+        \emph{Can we even measure the pulse?}
+      \end{block}
+    \column{0.5\textwidth}
+      \begin{block}{Metric 2 --- detection}
+        \textbf{AUC on an \alert{unseen} deepfake generator.} \\
+        \emph{Can the pulse flag a fake it has never trained on?}
+      \end{block}
+  \end{columns}
+
+  \vspace{0.4em}
+  \footnotesize No specialized hardware, no oximeter at test time --- just the camera.
+\end{frame}
+
+% 3 -----------------------------------------------------------------------
+\begin{frame}{Core idea: one heart, coherent everywhere}
+  \begin{columns}[c]
+    \column{0.58\textwidth}
+      A single heart drives \textbf{one} blood-volume wave. Sampled at the
+      forehead and both cheeks, the three pulse signals must stay \alert{in phase}.
+
+      \vspace{0.6em}
+      A generated face is rendered frame by frame: each region invents its own
+      texture, so the regions \alert{drift out of sync} --- or carry no pulse at all.
+
+      \vspace{0.6em}
+      \begin{alertblock}{Pulse or Provenance?}
+        We force the detector to prove it uses \emph{physiology}, not codec or
+        rendering fingerprints --- with a non-cardiac control band (slide 11).
+      \end{alertblock}
+    \column{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[scale=0.9]
+        \node[circle,draw=ok,very thick,minimum size=2.6cm] (f) at (0,0) {};
+        \fill[ok] (-0.6,0.7) circle (2pt) node[above left=-2pt]{\scriptsize fh};
+        \fill[ok] (-0.7,-0.2) circle (2pt) node[left=-1pt]{\scriptsize lc};
+        \fill[ok] (0.7,-0.2) circle (2pt) node[right=-1pt]{\scriptsize rc};
+        \begin{scope}[yshift=-2.9cm,xscale=0.5,yscale=0.25]
+          \draw[ok,thick,domain=0:6.28,samples=60,smooth]
+            plot (\x,{sin(\x r)});
+          \draw[ok,thick,domain=0:6.28,samples=60,smooth]
+            plot (\x,{sin(\x r)+0.12});
+          \node[ok] at (3.1,1.6) {\scriptsize coherent};
+        \end{scope}
+        \begin{scope}[yshift=-4.3cm,xscale=0.5,yscale=0.25]
+          \draw[fake,thick,domain=0:6.28,samples=60,smooth]
+            plot (\x,{sin(\x r)});
+          \draw[fake,thick,domain=0:6.28,samples=60,smooth]
+            plot (\x,{sin(1.7*\x r + 1.2)});
+          \node[fake] at (3.1,1.6) {\scriptsize incoherent (fake)};
+        \end{scope}
+      \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% 4 -----------------------------------------------------------------------
+\begin{frame}{System overview}
+  \centering
+  \begin{tikzpicture}[
+      node distance=0.55cm and 0.9cm, >=Latex,
+      box/.style={draw, rounded corners, align=center, font=\scriptsize,
+                  minimum height=0.9cm, text width=2.0cm, fill=accent!8},
+      stage/.style={font=\scriptsize\itshape, text=accent}]
+    \node[box] (vid) {Webcam\\ frames};
+    \node[box, right=of vid] (roi) {Track face\\ skin ROIs\\ \tiny fh / lc / rc};
+    \node[box, right=of roi] (bvp) {CHROM / POS\\ band-pass\\ 0.7--3\,Hz};
+    \node[box, right=of bvp, fill=ok!12] (hr) {FFT peak\\ \textbf{heart rate}};
+    \node[box, below=1.0cm of bvp, fill=fake!10] (coh) {inter-region\\ coherence\\ features};
+    \node[box, right=of coh, fill=fake!10] (clf) {logistic\\ regression\\ \textbf{real / fake}};
+    \draw[->] (vid) -- (roi);
+    \draw[->] (roi) -- (bvp);
+    \draw[->] (bvp) -- (hr);
+    \draw[->] (bvp) |- (coh);
+    \draw[->] (coh) -- (clf);
+    \node[stage, above=0.05cm of hr] {Phase 1};
+    \node[stage, below=0.05cm of clf] {Phase 2};
+  \end{tikzpicture}
+
+  \vspace{0.6em}
+  \footnotesize One shared front end (ROIs + chrominance pulse) feeds both the
+  heart-rate estimate and the deepfake flag.
+\end{frame}
+
+% 5 -----------------------------------------------------------------------
+\begin{frame}{Phase 1 --- rPPG method}
+  \textbf{Training-free remote pulse}, per face:
+  \begin{enumerate}
+    \item Track the face (Haar); carve \textbf{forehead + both cheeks}; keep only
+      skin pixels (YCrCb mask).
+    \item Spatial-mean RGB per region $\rightarrow$ chrominance projection:
+      \textbf{CHROM} (de Haan 2013) / \textbf{POS} (Wang 2017).
+    \item Detrend, band-pass \textbf{0.7--3\,Hz} (42--180\,bpm), take the
+      \textbf{FFT peak} as heart rate.
+  \end{enumerate}
+
+  \vspace{0.4em}
+  \begin{block}{Validation}
+    UBFC-rPPG (DATASET\_2), 16 subjects. Reference HR from a CMS50E oximeter.
+    Run on an RTX\,5080 server; videos + RGB traces cached for offline re-tuning.
+  \end{block}
+\end{frame}
+
+% 6 -----------------------------------------------------------------------
+\begin{frame}{Phase 1 --- results}
+  \begin{columns}[t]
+    \column{0.52\textwidth}
+      \begin{table}
+        \centering\small
+        \begin{tabular}{lccc}
+          \toprule
+          Method & MAE & RMSE & median $|$err$|$ \\
+           & (bpm) & (bpm) & (bpm) \\
+          \midrule
+          \textbf{CHROM} & \textbf{9.75} & 20.3 & \textbf{2.52} \\
+          POS            & 9.99 & 20.4 & 3.01 \\
+          \bottomrule
+        \end{tabular}
+      \end{table}
+      \vspace{0.3em}
+      \footnotesize The \textbf{median $\approx 2.5$\,bpm} is the headline:
+      \textbf{12/16} subjects within $\sim$4.7\,bpm.
+    \column{0.48\textwidth}
+      \begin{alertblock}{Honest about the mean}
+        4 low-SNR clips (\#10,11,18,20) lock onto a shared $\sim$2.1\,Hz
+        non-cardiac artifact, inflating the mean to 9.75.
+      \end{alertblock}
+      \footnotesize Harmonic-correction and a band cap were tried and
+      \emph{rejected} (overfit good subjects). Closing to the $\sim$4\,bpm
+      literature needs neural rPPG --- and that \emph{same} incoherence is the
+      Phase-2 fake signal.
+  \end{columns}
+\end{frame}
+
+% 7 -----------------------------------------------------------------------
+\begin{frame}{Phase 2 --- an open, self-generated benchmark}
+  From the 16 UBFC reals we synthesize fakes with \textbf{two different open
+  generators} --- chosen so one \emph{should} be caught and one \emph{should not}:
+  \vspace{0.4em}
+  \begin{table}\centering\small
+    \begin{tabular}{lll}
+      \toprule
+      Generator & Edit & Expected pulse effect \\
+      \midrule
+      \textbf{Wav2Lip} & lip-sync (mouth only) & \textcolor{ok}{preserved} $\rightarrow$ hard to flag \\
+      \textbf{FOMM}     & full-face reenactment & \textcolor{fake}{destroyed} $\rightarrow$ should flag \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vspace{0.4em}
+  \textbf{48 clips} = 16 \real{} + 16 Wav2Lip + 16 FOMM, 30\,s @ 30\,fps.
+  Same identity across a subject's three clips $\Rightarrow$ we can split by
+  subject with \alert{no identity leakage}.
+\end{frame}
+
+% 8 -----------------------------------------------------------------------
+\begin{frame}{Phase 2 --- coherence features}
+  Per clip, in sliding 10\,s windows, from the forehead / L-cheek / R-cheek POS
+  pulse signals:
+  \begin{itemize}
+    \item \textbf{Inter-region correlation} --- 3 pairwise Pearson coefficients
+      and their mean. \emph{(one heart $\Rightarrow$ high)}
+    \item \textbf{Cross-region HR disagreement} --- std of the per-region FFT
+      heart rates. \emph{(fake $\Rightarrow$ regions disagree)}
+    \item \textbf{Spectral SNR} --- pulse-peak power vs.\ band. \emph{(fake
+      $\Rightarrow$ no clean peak)}
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{block}{Classifier}
+    A small, interpretable \textbf{logistic regression} on 7 features --- the
+    point is the \emph{signal}, not model capacity.
+  \end{block}
+\end{frame}
+
+% 9 -----------------------------------------------------------------------
+\begin{frame}{Phase 2 --- an honest evaluation protocol}
+  \begin{itemize}
+    \item \textbf{Subject-disjoint:} leave-one-subject-out --- test identities
+      never seen in training.
+    \item \textbf{Cross-generator:} \alert{train on one generator, test on the
+      other.} This is the ``\textbf{unseen generator}'' number the rubric asks for.
+    \item \textbf{Provenance control:} re-run the \emph{entire} pipeline on a
+      \textbf{supra-cardiac 3.5--6\,Hz band} --- where there is no heartbeat.
+      If it still separates real/fake, we are reading codec artifacts, not pulse.
+  \end{itemize}
+  \vspace{0.4em}
+  \footnotesize Every number on the next slides is leave-one-subject-out and, where
+  marked, generator-disjoint.
+\end{frame}
+
+% 10 ----------------------------------------------------------------------
+\begin{frame}{Phase 2 --- sanity gate}
+  \begin{columns}[c]
+    \column{0.52\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=6.6cm, height=4.8cm,
+            ybar, bar width=18pt,
+            every axis plot/.append style={bar shift=0pt},
+            ymin=0, ymax=0.25,
+            ylabel={\scriptsize median inter-region coherence},
+            symbolic x coords={real, FOMM, Wav2Lip},
+            xtick={real,FOMM,Wav2Lip}, xticklabels={real,FOMM,Wav2Lip},
+            x tick label style={font=\scriptsize},
+            ytick={0,0.1,0.2}, y tick label style={font=\scriptsize},
+            nodes near coords, nodes near coords style={font=\tiny,
+              /pgf/number format/.cd, fixed, precision=3, zerofill},
+            enlarge x limits=0.3]
+          \addplot[fill=ok]   coordinates {(real,0.206)};
+          \addplot[fill=fake] coordinates {(FOMM,0.077)};
+          \addplot[fill=fake] coordinates {(Wav2Lip,0.079)};
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.48\textwidth}
+      Real faces show \textbf{$\sim$2.6$\times$} the cross-region pulse coherence
+      of either fake (0.206 vs.\ $\approx$0.078).
+
+      \vspace{0.6em}
+      The features separate \emph{before} any training --- so the gate passes and
+      the classifier has real structure to learn.
+  \end{columns}
+\end{frame}
+
+% 11 ----------------------------------------------------------------------
+\begin{frame}{Phase 2 --- cross-generator AUC}
+  \begin{columns}[c]
+    \column{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=6.6cm, height=4.8cm,
+            ybar, bar width=12pt,
+            ymin=0, ymax=1,
+            ylabel={\scriptsize AUC (clip-level)},
+            symbolic x coords={W$\rightarrow$F, F$\rightarrow$W},
+            xtick=data, x tick label style={font=\scriptsize},
+            ytick={0,0.5,0.8,1}, y tick label style={font=\scriptsize},
+            nodes near coords, nodes near coords style={font=\tiny},
+            legend style={font=\tiny, at={(0.5,-0.22)}, anchor=north, legend columns=2},
+            enlarge x limits=0.45]
+          \addplot[fill=accent] coordinates {(W$\rightarrow$F,0.832) (F$\rightarrow$W,0.773)};
+          \addplot[fill=gray!55] coordinates {(W$\rightarrow$F,0.598) (F$\rightarrow$W,0.566)};
+          \draw[dashed] (axis cs:W$\rightarrow$F,0.5) -- (axis cs:F$\rightarrow$W,0.5);
+          \legend{cardiac band, control 3.5--6\,Hz}
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.44\textwidth}
+      \small
+      \begin{tabular}{lcc}
+        \toprule
+        train$\rightarrow$test & win & clip \\
+        \midrule
+        W$\rightarrow$F \tiny(x-gen) & 0.72 & \textbf{0.83} \\
+        F$\rightarrow$W \tiny(x-gen) & 0.69 & \textbf{0.77} \\
+        W$\rightarrow$W & 0.65 & 0.73 \\
+        F$\rightarrow$F & 0.73 & 0.82 \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.4em}
+      \footnotesize Cross-generator $\approx$\textbf{0.80}; the control
+      \alert{collapses to $\approx$0.57--0.61} (chance). The signal is
+      \textbf{pulse-specific}.
+  \end{columns}
+\end{frame}
+
+% 12 ----------------------------------------------------------------------
+\begin{frame}{What we got wrong, and the limits}
+  \begin{itemize}
+    \item \alert{Wav2Lip surprised us.} We predicted mouth-only edits keep the
+      forehead pulse and stay near chance --- but they are still detectable
+      (0.77). The re-render + lossy re-encode disturb the already-weak rPPG phase.
+      We \emph{report it}, not hide it.
+    \item \textbf{Modest absolute coherence} (real $\approx$0.21): UBFC rPPG is
+      noisy --- consistent with the Phase-1 outliers.
+    \item \textbf{Small $n$} (16 subjects): leave-one-subject-out, but confidence
+      intervals are wide.
+    \item \textbf{The lever:} a neural rPPG front end (PhysNet / TS-CAN) would
+      raise both the real coherence \emph{and} the AUC.
+  \end{itemize}
+\end{frame}
+
+% 13 ----------------------------------------------------------------------
+\begin{frame}{Demo --- a modern deepfake the detector has never seen}
+  \centering
+  \includegraphics[width=0.74\textwidth]{demo_strip.jpg}\\[-0.3em]
+  {\tiny Left: a synthetic face (StyleGAN). Right: the same face animated by \textbf{LivePortrait} (2024), 30\,s, 720\,px.}
+  \vspace{-0.3em}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=6.4cm, height=3.3cm,
+            xmin=10, xmax=30, ymin=0, ymax=1,
+            xlabel={\scriptsize seconds into the clip}, ylabel={\scriptsize fake probability},
+            x label style={yshift=0.6em}, y label style={yshift=-0.6em},
+            xtick={10,15,20,25,30}, ytick={0,0.36,0.56,1},
+            tick label style={font=\tiny},
+            legend style={font=\tiny, at={(0.98,0.04)}, anchor=south east, draw=none, fill=white, fill opacity=0.8},
+            axis on top]
+          \fill[gray!14] (axis cs:10,0.36) rectangle (axis cs:30,0.56);
+          \node[font=\tiny, gray!70!black, anchor=west] at (axis cs:10.3,0.46) {uncertain};
+          \node[font=\tiny, fake, anchor=east] at (axis cs:29.7,0.91) {flagged as fake};
+          \addplot[fake, thick, mark=none] coordinates {
+            (10,0.71)(11,0.74)(12,0.76)(13,0.76)(14,0.72)(15,0.69)(16,0.67)(17,0.67)(18,0.67)(19,0.67)(20,0.69)
+            (21,0.70)(22,0.70)(23,0.71)(24,0.71)(25,0.72)(26,0.71)(27,0.70)(28,0.69)(29,0.69)(30,0.71)};
+          \addplot[fake!55, thick, dashed, mark=none] coordinates {
+            (10,0.57)(11,0.65)(12,0.71)(13,0.75)(14,0.77)(15,0.79)(16,0.80)(17,0.81)(18,0.80)(19,0.80)(20,0.79)
+            (21,0.78)(22,0.77)(23,0.76)(24,0.74)(25,0.73)(26,0.72)(27,0.70)(28,0.68)(29,0.66)(30,0.64)};
+          \legend{talking clip, calm clip}
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.45\textwidth}
+      \footnotesize
+      \begin{itemize}
+        \item Both clips \alert{flagged as fake} on every verdict
+          (GPU backend, trained classifier).
+        \item Pulse coherence on the talking clip: \textbf{0.001}, so no shared
+          heartbeat behind the skin.
+        \item \textbf{Unseen generator}: LivePortrait was in neither training nor evaluation.
+        \item The face belongs to \textbf{no real person}.
+      \end{itemize}
+      \vspace{0.2em}
+      {\tiny Two clips: a demo, not a measurement. The held-out number is the
+      cross-generator AUC (0.83 / 0.77).}
+  \end{columns}
+\end{frame}
+
+% 14 ----------------------------------------------------------------------
+\begin{frame}{Live demo \& takeaways}
+  \begin{columns}[t]
+    \column{0.5\textwidth}
+      \begin{block}{Live demo}
+        Multi-face browser page: CHROM+POS on MediaPipe landmarks, a pulse trace
+        and BPM per face, in real time. Served over local HTTPS (cloudflared
+        tunnel) to a phone.
+      \end{block}
+    \column{0.5\textwidth}
+      \begin{block}{Contributions}
+        \begin{itemize}\footnotesize
+          \item Training-free rPPG: \textbf{2.5\,bpm} median HR error.
+          \item Open 48-clip, 2-generator fake benchmark.
+          \item Pulse-coherence detector: \textbf{0.80} cross-generator AUC.
+          \item A control that proves it is \emph{pulse}, not provenance.
+        \end{itemize}
+      \end{block}
+  \end{columns}
+  \vspace{0.6em}
+  \centering\large \textbf{A fake can copy your face --- not your heartbeat.}
+\end{frame}
+
+% 14 (backup) ------------------------------------------------------------
+\appendix
+\begin{frame}{Backup --- reproduce}
+  \footnotesize
+  GPU server (JupyterHub + NAS, RTX\,5080, torch\,2.11\,cu128):
+  \begin{enumerate}
+    \item \texttt{make\_fakes.py} --- 48 clips + manifest (Wav2Lip + FOMM).
+    \item \texttt{extract\_regions.py} --- per-region skin-mean RGB traces.
+    \item \texttt{coherence\_features.py -{}-band cardiac|control} --- features.
+    \item \texttt{eval\_auc.py} --- logistic regression, LOSO, cross-generator AUC.
+  \end{enumerate}
+  Results: \texttt{pulse/results/hr\_mae\_ubfc.md}, \texttt{auc\_deepfake.md}.
+\end{frame}
+
+\end{document}
